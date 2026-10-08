@@ -1398,6 +1398,7 @@ function renderHistory(pc) {
     <div class="section-title" style="margin-bottom:0">🧾 Historique des ventes</div>
     <div style="display:flex;gap:8px;align-items:center">
       <input id="history-search" placeholder="Rechercher (client, vendeur, n° de vente, article)..." style="width:260px" value="${(historySearchQuery||'').replace(/"/g,'&quot;')}" oninput="filterHistory()">
+      ${salesHistory.length>0?`<button class="btn btn-sm" onclick="exportHistoryToExcel()">📊 Exporter en Excel</button>`:''}
       ${salesHistory.length>0?`<button class="btn btn-sm btn-danger" onclick="clearHistory()">🗑 Effacer l'historique</button>`:''}
     </div>
   </div>
@@ -1448,6 +1449,52 @@ function filterHistory() {
 function loadMoreHistory() {
   historyDisplayLimit += 50;
   renderHistory(document.getElementById('page-content'));
+}
+
+// ══════════════════════════════════════════════
+//  EXPORT EXCEL (historique des ventes)
+// ══════════════════════════════════════════════
+function csvEscape(val) {
+  const s = String(val === undefined || val === null ? '' : val);
+  if (/[;"\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
+function exportHistoryToExcel() {
+  // Respecte le filtre de recherche en cours, pour exporter exactement
+  // ce que l'on voit à l'écran (ou tout, si aucune recherche n'est active).
+  const filtered = filterSalesHistory(salesHistory, historySearchQuery);
+  if (filtered.length === 0) { toast('Aucune vente à exporter', '⚠️'); return; }
+
+  const rows = [['N°', 'Nom du client', 'Billet', 'Vendeur']];
+  let n = 1;
+  filtered.forEach(s => {
+    const client = s.client || '';
+    const seller = s.seller || '';
+    if (s.items && s.items.length) {
+      s.items.forEach(i => {
+        const billet = i.qty > 1 ? `${i.name} x${i.qty}` : i.name;
+        rows.push([n++, client, billet, seller]);
+      });
+    } else {
+      rows.push([n++, client, '', seller]);
+    }
+  });
+
+  const csvContent = rows.map(r => r.map(csvEscape).join(';')).join('\r\n');
+  // Le "\uFEFF" (BOM) assure que les accents s'affichent correctement
+  // à l'ouverture dans Excel.
+  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const dateStr = new Date().toISOString().slice(0, 10);
+  a.download = `historique_ventes_${dateStr}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast(`${n - 1} ligne(s) exportée(s)`, '✅');
 }
 
 function clearHistory() {
