@@ -388,21 +388,25 @@ let users = DEFAULT_USERS;
 let salesHistory = [];
 let exchangeRate = 2800; // Taux par défaut : 1 $ = 2800 Fc (modifiable par l'admin)
 
+// Important : on sauvegarde TOUJOURS en local en plus de Firebase.
+// Ainsi, même si la connexion à la base en ligne échoue (projet invalide,
+// pas de réseau, règles de sécurité expirées, etc.), rien n'est jamais perdu :
+// la dernière version connue reste disponible sur cet appareil.
 function saveProducts() {
+  save('products', products);
   if (useFirebase) docRef.set({ products }, { merge: true }).catch(e => console.warn('Erreur Firebase (produits):', e));
-  else save('products', products);
 }
 function saveUsers() {
+  save('users', users);
   if (useFirebase) docRef.set({ users }, { merge: true }).catch(e => console.warn('Erreur Firebase (utilisateurs):', e));
-  else save('users', users);
 }
 function saveSales() {
+  save('sales', salesHistory);
   if (useFirebase) docRef.set({ sales: salesHistory }, { merge: true }).catch(e => console.warn('Erreur Firebase (ventes):', e));
-  else save('sales', salesHistory);
 }
 function saveSettings() {
+  save('rate', exchangeRate);
   if (useFirebase) docRef.set({ exchangeRate }, { merge: true }).catch(e => console.warn('Erreur Firebase (paramètres):', e));
-  else save('rate', exchangeRate);
 }
 
 function loadLocalFallback() {
@@ -439,15 +443,47 @@ async function initData() {
   const subEl = document.getElementById('login-sub');
   if (useFirebase) {
     try {
+      // On regarde d'abord ce qu'il y a déjà sur CET appareil (localStorage),
+      // pour ne jamais écraser un historique local par une base distante
+      // vide ou moins complète (ex: migration vers un nouveau projet Firebase).
+      const localProducts = load('products', null);
+      const localUsers = load('users', null);
+      const localSales = load('sales', null);
+      const localRate = load('rate', null);
+      const localHasMoreSales = Array.isArray(localSales) && localSales.length > 0;
+
       const snap = await docRef.get();
       if (snap.exists) {
         const d = snap.data();
-        products = d.products || DEFAULT_PRODUCTS;
-        users = d.users || DEFAULT_USERS;
-        salesHistory = d.sales || [];
-        exchangeRate = d.exchangeRate || 2800;
+        const remoteHasSales = Array.isArray(d.sales) && d.sales.length > 0;
+        if (localHasMoreSales && !remoteHasSales) {
+          // La base distante est vide mais cet appareil a un historique local :
+          // on le pousse vers Firebase au lieu de le perdre.
+          const merged = {
+            products: localProducts || d.products || DEFAULT_PRODUCTS,
+            users: localUsers || d.users || DEFAULT_USERS,
+            sales: localSales,
+            exchangeRate: localRate || d.exchangeRate || 2800
+          };
+          await docRef.set(merged, { merge: true });
+          products = merged.products; users = merged.users; salesHistory = merged.sales; exchangeRate = merged.exchangeRate;
+        } else {
+          products = d.products || DEFAULT_PRODUCTS;
+          users = d.users || DEFAULT_USERS;
+          salesHistory = d.sales || [];
+          exchangeRate = d.exchangeRate || 2800;
+        }
       } else {
-        await docRef.set({ products: DEFAULT_PRODUCTS, users: DEFAULT_USERS, sales: [], exchangeRate: 2800 });
+        // Premier démarrage sur ce projet Firebase : on part des données
+        // locales de cet appareil si elles existent, sinon des valeurs par défaut.
+        const seed = {
+          products: localProducts || DEFAULT_PRODUCTS,
+          users: localUsers || DEFAULT_USERS,
+          sales: localSales || [],
+          exchangeRate: localRate || 2800
+        };
+        await docRef.set(seed);
+        products = seed.products; users = seed.users; salesHistory = seed.sales; exchangeRate = seed.exchangeRate;
       }
       // Synchronisation en temps réel entre tous les appareils connectés
       docRef.onSnapshot(snap => {
@@ -1337,17 +1373,38 @@ function processBulkAdd() {
 // ══════════════════════════════════════════════
 //  HISTORIQUE
 // ══════════════════════════════════════════════
+let historyDisplayLimit = 50;
+let historySearchQuery = '';
+
+function filterSalesHistory(list, q) {
+  if (!q) return list;
+  const s = q.toLowerCase();
+  return list.filter(v =>
+    (v.client || '').toLowerCase().includes(s) ||
+    (v.seller || '').toLowerCase().includes(s) ||
+    (v.id || '').toLowerCase().includes(s) ||
+    (v.items || []).some(i => (i.name || '').toLowerCase().includes(s))
+  );
+}
+
 function renderHistory(pc) {
+  // IMPORTANT : on affiche bien TOUTES les ventes qui correspondent à la
+  // recherche (pas de limite cachée) — seul l'affichage est paginé par
+  // blocs de 50 pour rester fluide, via le bouton "Afficher plus".
+  const filtered = filterSalesHistory(salesHistory, historySearchQuery);
+  const shown = filtered.slice(0, historyDisplayLimit);
   pc.innerHTML = `
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px">
     <div class="section-title" style="margin-bottom:0">🧾 Historique des ventes</div>
-    <div style="display:flex;gap:8px">
+    <div style="display:flex;gap:8px;align-items:center">
+      <input id="history-search" placeholder="Rechercher (client, vendeur, n° de vente, article)..." style="width:260px" value="${(historySearchQuery||'').replace(/"/g,'&quot;')}" oninput="filterHistory()">
       ${salesHistory.length>0?`<button class="btn btn-sm btn-danger" onclick="clearHistory()">🗑 Effacer l'historique</button>`:''}
     </div>
   </div>
-  ${salesHistory.length === 0 ? `<div class="empty-state"><div class="empty-icon">🧾</div><div>Aucune vente enregistrée</div></div>` : `
+  ${salesHistory.length === 0 ? `<div class="empty-state"><div class="empty-icon">🧾</div><div>Aucune vente enregistrée</div></div>` :
+  filtered.length === 0 ? `<div class="empty-state"><div class="empty-icon">🔍</div><div>Aucune vente ne correspond à "${historySearchQuery}"</div></div>` : `
   <div style="display:flex;flex-direction:column;gap:8px">
-    ${salesHistory.slice(0,50).map(s => `
+    ${shown.map(s => `
     <div style="background:var(--surface-2);border:0.5px solid var(--border);border-radius:12px;padding:14px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
         <div>
@@ -1364,9 +1421,33 @@ function renderHistory(pc) {
       </div>
     </div>`).join('')}
   </div>
+  ${filtered.length > historyDisplayLimit ? `
+  <div style="text-align:center;margin-top:14px">
+    <button class="btn" onclick="loadMoreHistory()">⬇️ Afficher plus (${filtered.length - historyDisplayLimit} restantes)</button>
+  </div>` : ''}
   <div style="font-size:12px;color:var(--text-muted);margin-top:12px;text-align:center">
-    Total: <strong>${salesHistory.length} ventes</strong> — Chiffre d'affaires: <strong>${fmtFC(salesHistory.reduce((s,v)=>s+v.total,0))}</strong>
+    ${historySearchQuery ? `${filtered.length} résultat(s) sur ` : ''}Total: <strong>${salesHistory.length} ventes</strong> — Chiffre d'affaires: <strong>${fmtFC(salesHistory.reduce((s,v)=>s+v.total,0))}</strong>
   </div>`}`;
+
+  // Remet le focus dans le champ de recherche après un nouveau rendu,
+  // pour pouvoir continuer à taper sans interruption.
+  const searchEl = document.getElementById('history-search');
+  if (searchEl && document.activeElement !== searchEl && historySearchQuery) {
+    const pos = searchEl.value.length;
+    searchEl.focus();
+    searchEl.setSelectionRange(pos, pos);
+  }
+}
+
+function filterHistory() {
+  historySearchQuery = document.getElementById('history-search').value;
+  historyDisplayLimit = 50;
+  renderHistory(document.getElementById('page-content'));
+}
+
+function loadMoreHistory() {
+  historyDisplayLimit += 50;
+  renderHistory(document.getElementById('page-content'));
 }
 
 function clearHistory() {
