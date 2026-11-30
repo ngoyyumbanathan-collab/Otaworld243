@@ -582,7 +582,7 @@ const ALL_BARCODES = () => products.map(p => p.barcode);
 
 function renderPOS(pc) {
   const p = scannedProduct;
-  const total = cart.reduce((s,i) => s + i.price * i.qty, 0);
+  const total = cartTotal();
   pc.innerHTML = `
   <div class="pos-layout">
     <div style="display:flex;flex-direction:column;gap:12px">
@@ -607,7 +607,7 @@ function renderPOS(pc) {
           <div style="flex:1">
             <div style="font-size:16px;font-weight:600">${p.name}</div>
             <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">Code : ${p.barcode}</div>
-            <div class="product-price">${fmtFC(p.price)}</div>
+            <div class="product-price">${fmtP(p)}</div>
             <span class="badge ${p.stock===0?'badge-out':p.stock<=3?'badge-low':'badge-ok'}">
               ${p.stock===0?'Rupture de stock':p.stock<=3?`⚠️ Stock faible (${p.stock} restants)`:(p.noStock?'✅ Disponible':`✅ ${p.stock} en stock`)}
             </span>
@@ -638,20 +638,20 @@ function renderPOS(pc) {
             
             <div style="flex:1;min-width:0">
               <div style="font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.name}</div>
-              <div style="font-size:12px;color:var(--text-secondary)">${fmtFC(item.price)} / u${item.owner ? ' · 👤 ' + esc(item.owner) : ''}</div>
+              <div style="font-size:12px;color:var(--text-secondary)"><button class="btn btn-sm" style="padding:1px 6px" title="Modifier le prix pour cette facture" onclick="editLinePrice(${i})">${fmtP(item)} / u ✏️</button>${item.listPrice != null && item.listPrice !== item.price ? ` <s style="color:var(--text-muted)">${fmtFC(item.listPrice)}</s>` : ''}${item.owner ? ' · 👤 ' + esc(item.owner) : ''}</div>
             </div>
             <div class="qty-ctrl">
               <button class="qty-btn" onclick="changeQty(${i},-1)">−</button>
               <span style="font-size:13px;font-weight:600;min-width:20px;text-align:center">${item.qty}</span>
               <button class="qty-btn" onclick="changeQty(${i},1)">+</button>
             </div>
-            <div style="font-size:13px;font-weight:600;color:var(--text-accent);min-width:56px;text-align:right">${fmtFC(item.price*item.qty)}</div>
+            <div style="font-size:13px;font-weight:600;color:var(--text-accent);min-width:90px;text-align:right">${fmtLine(item, item.qty)}</div>
           </div>`).join('')}
       </div>
       <hr>
       <div class="cart-total">
         <div>
-          <div style="font-size:12px;color:var(--text-secondary)">Total TTC</div>
+          <div style="font-size:12px;color:var(--text-secondary)">Total TTC${cartDiscountApplied() ? ` <span style="color:var(--text-warning)">(réduction −${fmtFC(cartDiscountApplied())})</span>` : ''}</div>
           <div class="cart-total-amount">${fmtFC(total)}</div>
           <div style="font-size:11px;color:var(--text-muted)">≈ ${fmtUSD(fcToUsd(total))}</div>
         </div>
@@ -807,8 +807,8 @@ function addToCart() {
   const inCart = cart.filter(i => i.id === p.id).reduce((a, i) => a + i.qty, 0);
   if (inCart >= p.stock) { toast('Stock insuffisant pour en ajouter davantage', '⚠️'); return; }
   askOwner(p.name, p.price, o => {
-    const ex = cart.find(i => i.id === p.id && i.owner === o);
-    if (ex) ex.qty++; else cart.push({ ...p, qty: 1, owner: o });
+    const ex = cart.find(i => i.id === p.id && i.owner === o && i.price === p.price);
+    if (ex) ex.qty++; else cart.push({ ...p, qty: 1, owner: o, listPrice: p.price });
     scannedProduct = null; navigate('pos');
   });
 }
@@ -822,40 +822,37 @@ function changeQty(idx, delta) {
   navigate('pos');
 }
 
-function clearCart() { cart = []; scannedProduct = null; clientNameDraft = ''; navigate('pos'); }
+function clearCart() { cart = []; cartDiscount = 0; scannedProduct = null; clientNameDraft = ''; navigate('pos'); }
 
 function openConfirmSale() {
   if (cart.length === 0) return;
-  const total = cart.reduce((s,i) => s + i.price * i.qty, 0);
   openModal(`
     <div class="modal-title">🧾 Confirmer la vente</div>
     <table class="data-table">
       <thead><tr><th>Article</th><th style="text-align:right">Qté</th><th style="text-align:right">Sous-total</th></tr></thead>
-      <tbody>
-        ${cart.map(i => `<tr>
-          <td>${i.name}${i.owner ? ` <span style="color:var(--text-muted)">· ${esc(i.owner)}</span>` : ''}</td>
-          <td style="text-align:right">${i.qty}</td>
-          <td style="text-align:right;color:var(--text-accent);font-weight:600">${fmtFC(i.price*i.qty)}</td>
-        </tr>`).join('')}
-      </tbody>
+      <tbody>${cart.map(i => `<tr><td>${esc(i.name)}${i.owner ? ` <span style="color:var(--text-muted)">· ${esc(i.owner)}</span>` : ''}</td><td style="text-align:right">${i.qty}</td><td style="text-align:right;color:var(--text-accent);font-weight:600">${fmtLine(i, i.qty)}</td></tr>`).join('')}</tbody>
     </table>
-    <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-top:0.5px solid var(--border);margin-top:8px">
-      <span style="font-size:15px;font-weight:600">Total</span>
-      <span style="font-size:22px;font-weight:700;color:var(--text-accent)">${fmtFC(total)}</span>
+    <div style="display:flex;justify-content:space-between;padding:10px 0 4px;border-top:0.5px solid var(--border);margin-top:8px;color:var(--text-secondary)"><span>Sous-total</span><span>${fmtFC(cartSubtotal())}</span></div>
+    <div class="form-grid" style="margin:6px 0">
+      <div class="form-field"><label>Réduction sur le total (Fc)</label><input id="cs-disc" type="number" min="0" step="any" value="${cartDiscountApplied() || ''}" placeholder="0" oninput="updDiscount('disc')"></div>
+      <div class="form-field"><label>ou total à payer (Fc)</label><input id="cs-final" type="number" min="0" step="any" value="${cartTotal()}" oninput="updDiscount('final')"></div>
     </div>
-    <div class="form-field" style="margin-top:4px;margin-bottom:4px">
-      <label>👤 Nom du client (optionnel — utile pour billets d'événement, etc.)</label>
-      <input id="client-name-input" placeholder="ex: Jean Mbala" value="${(clientNameDraft||'').replace(/"/g,'&quot;')}" oninput="clientNameDraft=this.value">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-top:0.5px solid var(--border)">
+      <span style="font-size:15px;font-weight:600">Total</span>
+      <span id="cs-total" style="font-size:22px;font-weight:700;color:var(--text-accent)">${fmtFC(cartTotal())}</span>
+    </div>
+    <div class="form-field" style="margin-bottom:4px">
+      <label>👤 Nom du client (facultatif)</label>
+      <input id="client-name-input" placeholder="ex: Jean Mbala" value="${esc(clientNameDraft)}" oninput="clientNameDraft=this.value">
     </div>
     <div class="modal-actions">
       <button class="btn btn-success" style="flex:1;justify-content:center" onclick="confirmSale()">✅ Confirmer</button>
       <button class="btn" onclick="closeModal()">Annuler</button>
-    </div>
-  `);
+    </div>`);
 }
 
 function confirmSale() {
-  const total = cart.reduce((s,i) => s + i.price * i.qty, 0);
+  const total = cartTotal();
   const items = cart.map(i => ({...i}));
   const nameField = document.getElementById('client-name-input');
   const clientName = ((nameField ? nameField.value : clientNameDraft) || '').trim();
@@ -865,13 +862,13 @@ function confirmSale() {
   });
   saveProducts();
   const sale = {
-    id: 'V'+Date.now(), ts: Date.now(), date: new Date().toLocaleString('fr-FR'), seller: currentUser.name, items, total,
+    id: 'V'+Date.now(), ts: Date.now(), date: new Date().toLocaleString('fr-FR'), seller: currentUser.name, items, total, subtotal: cartSubtotal(), discount: cartDiscountApplied(),
     received: lastReceived, change: lastChange, client: clientName,
     payCurrency: lastPayCurrency, receivedForeign: lastReceivedForeign, rateUsed: lastRateUsed
   };
   addSale(sale);
   lastSale = sale;
-  cart = []; scannedProduct = null; clientNameDraft = '';
+  cart = []; cartDiscount = 0; scannedProduct = null; clientNameDraft = '';
   lastReceived = null; lastChange = null; lastPayCurrency = null; lastReceivedForeign = null; lastRateUsed = null;
   closeModal();
   toast(`Vente validée — ${fmtFC(total)}`, '✅');
@@ -917,6 +914,7 @@ function printReceipt() {
       </table>
       <hr>
       <table>
+        ${s.discount > 0 ? `<tr><td>Sous-total</td><td class="right">${fmtFC(s.subtotal)}</td></tr><tr><td>Réduction</td><td class="right">−${fmtFC(s.discount)}</td></tr>` : ''}
         <tr class="total-row"><td>TOTAL</td><td class="right">${fmtFC(s.total)}</td></tr>
         ${s.payCurrency === 'USD' ? `
         <tr><td>Payé en dollars</td><td class="right">${fmtUSD(s.receivedForeign)}</td></tr>
@@ -936,7 +934,7 @@ function printReceipt() {
 }
 
 function openPaymentCalc() {
-  const total = cart.reduce((s,i) => s + i.price * i.qty, 0);
+  const total = cartTotal();
   openModal(`
     <div class="modal-title">🧮 Rendu monnaie</div>
     <div style="font-size:20px;font-weight:700;color:var(--text-accent);margin-bottom:2px">Total : ${fmtFC(total)}</div>
@@ -1041,7 +1039,7 @@ function buildStockRows(ps) {
     <td><input type="checkbox" class="sel-cb" value="${esc(p.id)}" style="width:auto" onchange="updateSel()"></td>
     <td>${esc(p.name)}</td>
     <td style="font-family:monospace;font-size:12px;color:var(--text-muted)">${esc(p.barcode)}</td>
-    <td style="text-align:right;color:var(--text-accent);font-weight:600">${fmtFC(p.price)}<div style="font-size:11px;color:var(--text-muted);font-weight:400">≈ ${fmtUSD(fcToUsd(p.price))}</div></td>
+    <td style="text-align:right;color:var(--text-accent);font-weight:600">${p.cur === 'USD' ? fmtP(p) : `${fmtFC(p.price)}<div style="font-size:11px;color:var(--text-muted);font-weight:400">≈ ${fmtUSD(fcToUsd(p.price))}</div>`}</td>
     <td style="text-align:center">${p.noStock ? '<span style="color:var(--text-muted)">non suivi</span>' : `<b>${p.stock}</b> <span style="color:var(--text-muted)">/ ${p.maxStock}</span>`}</td>
     <td style="text-align:right"><button class="btn btn-sm" onclick="openEditProduct('${p.id}')">✏️ Modifier</button></td></tr>`).join('');
 }
@@ -1057,7 +1055,7 @@ function openEditProduct(id) {
     <div class="modal-title">✏️ Modifier l'article</div>
     <div style="display:flex;flex-direction:column;gap:10px">
       <div class="form-field"><label>Nom de l'article *</label><input id="e-name" value="${esc(p.name)}"></div>
-      <div class="form-field"><label>Prix *</label><div class="row"><input id="e-price" type="number" min="0" value="${p.price}"><select id="e-cur" style="width:90px"><option value="FC">Fc</option><option value="USD">$</option></select></div></div>
+      <div class="form-field"><label>Prix *</label><div class="row"><input id="e-price" type="number" min="0" value="${p.cur === 'USD' ? p.orig : p.price}"><select id="e-cur" style="width:90px"><option value="FC">Fc</option><option value="USD" ${p.cur === 'USD' ? 'selected' : ''}>$</option></select></div></div>
       <div class="form-grid">
         <div class="form-field"><label>Code (facultatif)</label><input id="e-barcode" value="${esc(p.barcode)}"></div>
         <div class="form-field"><label>Stock maximum (facultatif)</label><input id="e-max" type="number" min="1" value="${p.noStock ? '' : p.maxStock}" placeholder="Vide = non suivi"></div>
@@ -1075,7 +1073,8 @@ function saveEdit(id) {
   const p = products.find(x => x.id === id);
   const name = document.getElementById('e-name').value.trim(), v = parseFloat(document.getElementById('e-price').value);
   if (!name || isNaN(v) || v < 0) { toast('Nom et prix obligatoires', '⚠️'); return; }
-  p.name = name; p.price = priceFC(v, document.getElementById('e-cur').value);
+  const cur = document.getElementById('e-cur').value;
+  p.name = name; p.cur = cur; p.orig = v; p.price = priceFC(v, cur);
   p.barcode = document.getElementById('e-barcode').value.trim().toUpperCase() || p.barcode;
   const mx = parseInt(document.getElementById('e-max').value) || 0, st = document.getElementById('e-stock');
   if (!mx) { p.noStock = true; p.stock = p.maxStock = 999999; }
@@ -1129,7 +1128,7 @@ function renderAddProduct(pc) {
   <div style="display:flex;flex-direction:column;gap:8px">
     ${[...products].reverse().slice(0, 6).map(p => `<div style="display:flex;align-items:center;gap:12px;background:var(--surface-2);border:0.5px solid var(--border);border-radius:var(--radius);padding:10px 14px">
       <div style="flex:1"><div style="font-size:13px;font-weight:600">${esc(p.name)}</div><div style="font-size:12px;color:var(--text-muted)">Code : ${esc(p.barcode)}</div></div>
-      <div style="font-size:14px;font-weight:700;color:var(--text-accent)">${fmtFC(p.price)}</div></div>`).join('')}
+      <div style="font-size:14px;font-weight:700;color:var(--text-accent)">${fmtP(p)}</div></div>`).join('')}
   </div>`;
 }
 
@@ -1139,7 +1138,8 @@ function addProduct() {
   if (!name) { toast("Entrez un nom d'article", '⚠️'); return; }
   if (isNaN(raw) || raw < 0) { toast('Entrez un prix valide', '⚠️'); return; }
   if (code && products.find(p => p.barcode === code)) { toast('Ce code est déjà utilisé', '⚠️'); return; }
-  products.push(mkProduct(name, priceFC(raw, document.getElementById('f-cur').value), parseInt(document.getElementById('f-max').value) || 0, code, 0));
+  const cur = document.getElementById('f-cur').value;
+  products.push(mkProduct(name, priceFC(raw, cur), parseInt(document.getElementById('f-max').value) || 0, code, 0, cur, raw));
   saveProducts(); toast(`"${name}" ajouté`, '✅'); navigate('add');
 }
 
@@ -1173,7 +1173,7 @@ function processBulkAdd() {
     if (isNaN(price) || price < 0) { errors.push(`Ligne ${i+1} (${name}) : prix invalide`); return; }
     if (code && (seen.has(code) || products.find(p => p.barcode === code))) { errors.push(`Ligne ${i+1} : code ${code} déjà utilisé`); return; }
     if (code) seen.add(code);
-    toAdd.push(mkProduct(name, priceFC(price, cur), parseInt(mx) || 0, code, i));
+    toAdd.push(mkProduct(name, priceFC(price, cur), parseInt(mx) || 0, code, i, cur, price));
   });
   if (!toAdd.length) { document.getElementById('bulk-preview').innerHTML = errors.map(e => `<div style="color:var(--text-danger)">${esc(e)}</div>`).join('') || 'Aucune ligne.'; return; }
   products.push(...toAdd); saveProducts(); closeModal();
@@ -1225,6 +1225,7 @@ function renderHistory(pc) {
         </div>
         <div style="font-size:16px;font-weight:700;color:var(--text-accent)">${fmtFC(s.total)}</div>
       </div>
+      ${s.discount > 0 ? `<div style="font-size:11px;color:var(--text-warning);margin-bottom:6px">Réduction : −${fmtFC(s.discount)} (avant réduction : ${fmtFC(s.subtotal)})</div>` : ''}
       ${s.client ? `<div style="font-size:12px;color:var(--text-primary);margin-bottom:6px">👤 Client : <strong>${s.client}</strong></div>` : ''}
       ${s.payCurrency === 'USD' ? `<div style="font-size:11px;color:var(--text-accent);margin-bottom:6px">💵 Payé en dollars : ${fmtUSD(s.receivedForeign)} (1$ = ${fmtFC(s.rateUsed||0)})</div>` : ''}
       <div style="display:flex;flex-wrap:wrap;gap:6px">
@@ -1345,6 +1346,7 @@ function saveExchangeRate() {
   const v = parseFloat(document.getElementById('rate-input').value);
   if (!v || v <= 0) { toast('Entrez un taux valide','⚠️'); return; }
   exchangeRate = v;
+  products.forEach(p => { if (p.cur === 'USD') p.price = Math.round(p.orig * v); }); saveProducts();
   saveSettings();
   toast(`Taux mis à jour : 1 $ = ${fmtFC(v)}`, '✅');
   navigate('settings');
@@ -1535,7 +1537,7 @@ function saleTs(s) {
 }
 function saleLines(list) {
   const out = [];
-  list.forEach(s => (s.items || []).forEach(i => out.push({ ts: saleTs(s), id: s.id, name: i.name, price: i.price, qty: i.qty, owner: i.owner || '', seller: s.seller || '', client: s.client || '' })));
+  list.forEach(s => { const f = (s.discount > 0 && s.subtotal > 0) ? (s.subtotal - s.discount) / s.subtotal : 1; (s.items || []).forEach(i => out.push({ ts: saleTs(s), id: s.id, name: i.name, price: f === 1 ? i.price : Math.round(i.price * f * 100) / 100, qty: i.qty, owner: i.owner || '', seller: s.seller || '', client: s.client || '' })); });
   return out.sort((a, b) => b.ts - a.ts);
 }
 
@@ -1637,8 +1639,8 @@ function quickSell() {
   const inp = document.getElementById('q-line'), it = parseQuick(inp.value);
   if (!it) { toast('Écrivez le nom puis le prix, ex : collier 15000', '⚠️'); return; }
   askOwner(it.name, it.price, o => {
-    const id = 'LIBRE:' + it.name.toLowerCase() + ':' + it.price, ex = cart.find(i => i.id === id && i.owner === o);
-    if (ex) ex.qty += it.qty; else cart.push({ id, name: it.name, emoji: '', price: it.price, qty: it.qty, owner: o });
+    const id = 'LIBRE:' + it.name.toLowerCase() + ':' + it.price, ex = cart.find(i => i.id === id && i.owner === o && i.price === it.price);
+    if (ex) ex.qty += it.qty; else cart.push({ id, name: it.name, emoji: '', price: it.price, listPrice: it.price, qty: it.qty, owner: o });
     navigate('pos'); toast(`${it.name} ajouté au panier`, '✅');
     setTimeout(() => { const q = document.getElementById('q-line'); if (q) q.focus(); }, 0);
   });
@@ -1683,12 +1685,14 @@ function setRep(mode, val) {
   renderReports(document.getElementById('page-content'));
 }
 function renderReports(pc) {
-  const { key, list } = repSales(), L = saleLines(list);
+  const { key, list } = repSales(), L = repLines(list), nSales = new Set(L.map(l => l.id)).size;
+  const ownNames = [...new Set([...owners, ...saleLines(list).map(l => l.owner || 'Non précisé')])];
   const T = L.reduce((a, l) => a + l.price * l.qty, 0), Q = L.reduce((a, l) => a + l.qty, 0);
-  const byArt = {}, byDay = {}, byOwn = {};
+  const byArt = {}, byDay = {}, byOwn = {}, bySel = {};
   L.forEach(l => {
     const k = l.name.toLowerCase(); (byArt[k] = byArt[k] || { name: l.name, qty: 0, tot: 0 }); byArt[k].qty += l.qty; byArt[k].tot += l.price * l.qty;
     const o = l.owner || 'Non précisé'; (byOwn[o] = byOwn[o] || { qty: 0, tot: 0 }); byOwn[o].qty += l.qty; byOwn[o].tot += l.price * l.qty;
+    const sv = l.seller || '—'; (bySel[sv] = bySel[sv] || { qty: 0, tot: 0 }); bySel[sv].qty += l.qty; bySel[sv].tot += l.price * l.qty;
     const d = dayKey(l.ts); (byDay[d] = byDay[d] || { n: new Set(), tot: 0 }); byDay[d].n.add(l.id); byDay[d].tot += l.price * l.qty;
   });
   const th = (t, r) => `<th${r ? ' style="text-align:right"' : ''}>${t}</th>`;
@@ -1698,19 +1702,23 @@ function renderReports(pc) {
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <div class="seg"><button class="${repMode === 'day' ? 'on' : ''}" onclick="setRep('day')">Jour</button><button class="${repMode === 'month' ? 'on' : ''}" onclick="setRep('month')">Mois</button></div>
       <input type="${repMode === 'day' ? 'date' : 'month'}" value="${key}" style="width:170px" onchange="setRep(null,this.value)">
+      <select style="width:190px" onchange="setOwnerFilter(this.value)"><option value="">Tous les propriétaires</option>${ownNames.map(o => `<option value="${esc(o)}" ${o === repOwner ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
       <button class="btn btn-primary" onclick="exportReport()" ${L.length ? '' : 'disabled'}>📊 Exporter Excel</button>
+      ${repOwner ? '' : `<button class="btn" onclick="exportByOwner()" ${L.length ? '' : 'disabled'}>📊 Excel par propriétaire</button>`}
     </div>
   </div>
   <div class="stats">
     <div class="card stat">Total des ventes<b>${fmtFC(T)}</b></div>
-    <div class="card stat">Nombre de ventes<b>${list.length}</b></div>
+    <div class="card stat">Nombre de ventes<b>${nSales}</b></div>
     <div class="card stat">Articles vendus<b>${Q}</b></div>
-    <div class="card stat">Vente moyenne<b>${fmtFC(list.length ? T / list.length : 0)}</b></div>
+    <div class="card stat">Vente moyenne<b>${fmtFC(nSales ? T / nSales : 0)}</b></div>
   </div>
   ${L.length === 0 ? `<div class="empty-state"><div class="empty-icon">📊</div><div>Aucune vente sur cette période.</div></div>` : `
   ${repMode === 'month' ? `<div class="section-title">Par jour</div><div class="card" style="padding:0;overflow:hidden;margin-bottom:16px"><table class="data-table"><thead><tr>${th('Date')}${th('Ventes', 1)}${th('Total', 1)}</tr></thead><tbody>${Object.keys(byDay).sort().map(d => `<tr><td>${frDay(d)}</td><td style="text-align:right">${byDay[d].n.size}</td><td style="text-align:right;font-weight:600">${fmtFC(byDay[d].tot)}</td></tr>`).join('')}</tbody></table></div>` : ''}
   <div class="section-title">Par propriétaire</div>
-  <div class="card" style="padding:0;overflow:hidden;margin-bottom:16px"><table class="data-table"><thead><tr>${th('Propriétaire')}${th('Articles vendus', 1)}${th('Total', 1)}</tr></thead><tbody>${Object.entries(byOwn).sort((a, b) => b[1].tot - a[1].tot).map(([o, v]) => `<tr><td>${esc(o)}</td><td style="text-align:right">${v.qty}</td><td style="text-align:right;font-weight:600">${fmtFC(v.tot)}</td></tr>`).join('')}</tbody></table></div>
+  <div class="card" style="padding:0;overflow:hidden;margin-bottom:16px"><table class="data-table"><thead><tr>${th('Propriétaire')}${th('Articles vendus', 1)}${th('Total', 1)}</tr></thead><tbody>${Object.entries(byOwn).sort((a, b) => b[1].tot - a[1].tot).map(([o, v]) => `<tr><td><button class="btn btn-sm" title="Voir uniquement ce propriétaire" data-o="${esc(o)}" onclick="setOwnerFilter(this.dataset.o)">${esc(o)}</button></td><td style="text-align:right">${v.qty}</td><td style="text-align:right;font-weight:600">${fmtFC(v.tot)}</td></tr>`).join('')}</tbody></table></div>
+  <div class="section-title">Par vendeur</div>
+  <div class="card" style="padding:0;overflow:hidden;margin-bottom:16px"><table class="data-table"><thead><tr>${th('Vendeur')}${th('Articles vendus', 1)}${th('Total', 1)}</tr></thead><tbody>${Object.entries(bySel).sort((a, b) => b[1].tot - a[1].tot).map(([v, x]) => `<tr><td>${esc(v)}</td><td style="text-align:right">${x.qty}</td><td style="text-align:right;font-weight:600">${fmtFC(x.tot)}</td></tr>`).join('')}</tbody></table></div>
   <div class="section-title">Par article</div>
   <div class="card" style="padding:0;overflow:hidden;margin-bottom:16px"><table class="data-table"><thead><tr>${th('Article')}${th('Quantité', 1)}${th('Total', 1)}</tr></thead><tbody>${Object.values(byArt).sort((a, b) => b.tot - a.tot).map(a => `<tr><td>${esc(a.name)}</td><td style="text-align:right">${a.qty}</td><td style="text-align:right;font-weight:600">${fmtFC(a.tot)}</td></tr>`).join('')}</tbody></table></div>
   <div class="section-title">Détail des ventes</div>
@@ -1718,7 +1726,7 @@ function renderReports(pc) {
   ${L.length > 200 ? `<div style="font-size:12px;color:var(--text-muted);margin-top:8px;text-align:center">200 premières lignes affichées — le fichier Excel contient tout.</div>` : ''}`}`;
 }
 function exportReport() {
-  const { key, list } = repSales(), L = saleLines(list).reverse();
+  const { key, list } = repSales(), L = repLines(list).reverse();
   if (!L.length) { toast('Aucune vente à exporter', '⚠️'); return; }
   const rows = [['Date', 'Heure', 'Article', 'Propriétaire', 'Prix unitaire (Fc)', 'Quantité', 'Total (Fc)', 'Vendeur', 'Client']];
   L.forEach(l => rows.push([frDay(dayKey(l.ts)), hhmm(l.ts), l.name, l.owner || 'Non précisé', l.price, l.qty, l.price * l.qty, l.seller, l.client]));
@@ -1727,7 +1735,7 @@ function exportReport() {
   rows.push([]); rows.push(['Total par propriétaire']); Object.keys(bo).forEach(o => rows.push([o, bo[o]]));
   const blob = new Blob(['\uFEFF' + rows.map(r => r.map(csvEscape).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = `rapport_${repMode === 'day' ? 'jour' : 'mois'}_${key}.csv`;
+  a.href = URL.createObjectURL(blob); a.download = `rapport_${repMode === 'day' ? 'jour' : 'mois'}_${key}${repOwner ? '_' + repOwner.replace(/\W+/g, '-') : ''}.csv`;
   document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(a.href);
   toast('Rapport exporté — ouvrez-le avec Excel', '✅');
 }
@@ -1740,13 +1748,13 @@ function hintPrice() {
   const v = parseFloat(document.getElementById('f-price').value), h = document.getElementById('f-hint');
   h.textContent = (document.getElementById('f-cur').value === 'USD' && v > 0) ? `≈ ${fmtFC(v * exchangeRate)} (1 $ = ${fmtFC(exchangeRate)})` : '';
 }
-function mkProduct(name, price, max, code, i) {
+function mkProduct(name, price, max, code, i, cur, orig) {
   const t = Date.now().toString(36).toUpperCase();
-  return { id: 'P' + String(Date.now()).slice(-6) + '_' + i, name, category: 'Articles', emoji: '', price,
+  return { id: 'P' + String(Date.now()).slice(-6) + '_' + i, name, category: 'Articles', emoji: '', price, cur: cur || 'FC', orig: orig != null ? orig : price,
     stock: max || 999999, maxStock: max || 999999, noStock: !max, barcode: code || ('A' + t + i) };
 }
 function posTop() {
-  const tiles = products.map(p => `<button class="ptile" data-name="${esc(p.name.toLowerCase())}" ${!p.noStock && p.stock === 0 ? 'disabled' : ''} onclick="tapProduct('${p.id}')"><span>${esc(p.name)}</span><b>${fmtFC(p.price)}</b><small>${p.noStock ? '' : (p.stock === 0 ? 'Rupture' : p.stock + ' en stock')}</small></button>`).join('');
+  const tiles = products.map(p => `<button class="ptile" data-name="${esc(p.name.toLowerCase())}" ${!p.noStock && p.stock === 0 ? 'disabled' : ''} onclick="tapProduct('${p.id}')"><span>${esc(p.name)}</span><b>${fmtP(p)}</b><small>${p.noStock ? '' : (p.stock === 0 ? 'Rupture' : p.stock + ' en stock')}</small></button>`).join('');
   return `
   <div class="hero"><div style="font-size:12px;color:var(--text-secondary)">Ventes d'aujourd'hui</div>
     <div class="hero-total" id="q-total"></div><div id="q-count" style="font-size:13px;color:var(--text-secondary)"></div></div>
@@ -1825,6 +1833,63 @@ function askOwner(name, price, cb) {
     <div class="modal-actions"><button class="btn" style="flex:1;justify-content:center" onclick="closeModal()">Annuler</button></div>`);
 }
 function pickOwner(i) { const cb = ownerCb; ownerCb = null; closeModal(); if (cb) cb(owners[i]); }
+
+// ══════════════════════════════════════════════
+//  RAPPORT PAR PROPRIÉTAIRE
+// ══════════════════════════════════════════════
+let repOwner = '';
+function repLines(list) { return saleLines(list).filter(l => !repOwner || (l.owner || 'Non précisé') === repOwner); }
+function setOwnerFilter(v) { repOwner = v || ''; renderReports(document.getElementById('page-content')); }
+function exportByOwner() {
+  const { key, list } = repSales(), L = saleLines(list).reverse();
+  if (!L.length) { toast('Aucune vente à exporter', '⚠️'); return; }
+  const g = {}; L.forEach(l => { const o = l.owner || 'Non précisé'; (g[o] = g[o] || []).push(l); });
+  const sq = a => a.reduce((x, l) => x + l.qty, 0), st = a => a.reduce((x, l) => x + l.price * l.qty, 0), rows = [];
+  Object.keys(g).forEach(o => {
+    rows.push(['PROPRIÉTAIRE : ' + o]);
+    rows.push(['Date', 'Heure', 'Article', 'Prix unitaire (Fc)', 'Quantité', 'Total (Fc)', 'Vendeur', 'Client']);
+    g[o].forEach(l => rows.push([frDay(dayKey(l.ts)), hhmm(l.ts), l.name, l.price, l.qty, l.price * l.qty, l.seller, l.client]));
+    rows.push(['', '', 'TOTAL ' + o, '', sq(g[o]), st(g[o])]); rows.push([]);
+  });
+  rows.push(['', '', 'TOTAL GÉNÉRAL', '', sq(L), st(L)]);
+  const blob = new Blob(['\uFEFF' + rows.map(r => r.map(csvEscape).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `rapport_par_proprietaire_${repMode === 'day' ? 'jour' : 'mois'}_${key}.csv`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(a.href);
+  toast('Rapport par propriétaire exporté', '✅');
+}
+
+// ══════════════════════════════════════════════
+//  PRIX EN $ (Fc), MODIFICATION DU PRIX, RÉDUCTION
+// ══════════════════════════════════════════════
+let cartDiscount = 0;
+const usd = n => '$' + (Math.round(n * 100) % 100 === 0 ? Math.round(n) : n.toFixed(2));
+const fmtP = i => i.cur === 'USD' ? `${usd(i.orig)} (${fmtFC(i.price)})` : fmtFC(i.price);
+const fmtLine = (i, q) => i.cur === 'USD' ? `${usd(i.orig * q)} (${fmtFC(i.price * q)})` : fmtFC(i.price * q);
+const cartSubtotal = () => cart.reduce((a, i) => a + i.price * i.qty, 0);
+function cartDiscountApplied() { if (!cart.length) cartDiscount = 0; return Math.min(cartDiscount, cartSubtotal()); }
+const cartTotal = () => cartSubtotal() - cartDiscountApplied();
+function updDiscount(src) {
+  const sub = cartSubtotal(), d = document.getElementById('cs-disc'), f = document.getElementById('cs-final');
+  let disc = src === 'disc' ? (parseFloat(d.value) || 0) : (f.value === '' ? 0 : sub - (parseFloat(f.value) || 0));
+  disc = Math.max(0, Math.min(sub, disc)); cartDiscount = disc;
+  if (src === 'disc') f.value = sub - disc; else d.value = disc || '';
+  document.getElementById('cs-total').textContent = fmtFC(sub - disc);
+}
+function editLinePrice(i) {
+  const it = cart[i], u = it.cur === 'USD';
+  openModal(`<div class="modal-title">✏️ Modifier le prix</div>
+    <div style="margin-bottom:12px;color:var(--text-secondary)"><strong>${esc(it.name)}</strong>${it.owner ? ' · ' + esc(it.owner) : ''} — pour cette facture seulement</div>
+    <div class="form-field"><label>Prix unitaire (${u ? '$' : 'Fc'})</label><input id="lp-val" type="number" min="0" step="any" value="${u ? it.orig : it.price}" onkeydown="if(event.key==='Enter')saveLinePrice(${i})"></div>
+    <div class="modal-actions"><button class="btn btn-primary" style="flex:1;justify-content:center" onclick="saveLinePrice(${i})">Enregistrer</button><button class="btn" onclick="closeModal()">Annuler</button></div>`);
+  setTimeout(() => { const e = document.getElementById('lp-val'); if (e) e.select(); }, 0);
+}
+function saveLinePrice(i) {
+  const it = cart[i], v = parseFloat(document.getElementById('lp-val').value);
+  if (isNaN(v) || v < 0) { toast('Prix invalide', '⚠️'); return; }
+  if (it.cur === 'USD') { it.orig = v; it.price = Math.round(v * exchangeRate); } else it.price = v;
+  closeModal(); navigate('pos');
+}
 
 initData();
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(() => {});
