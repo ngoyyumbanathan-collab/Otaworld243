@@ -279,6 +279,10 @@
   .seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:4px;overflow:hidden}
   .seg button{border:0;background:transparent;color:var(--text-secondary);padding:8px 16px;cursor:pointer;font-size:12px;text-transform:uppercase}
   .seg button.on{background:var(--fill-accent);color:#fff}
+  .ptiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;max-height:270px;overflow-y:auto;margin-top:10px}
+  .ptile{display:flex;flex-direction:column;gap:2px;text-align:left;background:var(--surface-1);border:1px solid var(--border);border-radius:6px;padding:10px;color:var(--text-primary);cursor:pointer;font:inherit}
+  .ptile:hover{border-color:var(--fill-accent)}.ptile:disabled{opacity:.4;cursor:not-allowed}
+  .ptile b{color:var(--text-accent);font-size:13px}.ptile small{color:var(--text-muted);font-size:11px;min-height:13px}
 </style>
 </head>
 <body>
@@ -319,8 +323,7 @@
   </div>
   <div class="main">
     <div class="sidebar">
-      <button class="nav-btn active" id="nav-quick" onclick="navigate('quick')">⚡<span class="tooltip">Vente rapide</span></button>
-      <button class="nav-btn" id="nav-pos" onclick="navigate('pos')" title="Caisse">🛒<span class="tooltip">Caisse</span></button>
+      <button class="nav-btn active" id="nav-pos" onclick="navigate('pos')" title="Caisse">🛒<span class="tooltip">Caisse</span></button>
       <button class="nav-btn" id="nav-stock" onclick="navigate('stock')">📦<span class="tooltip">Stock</span></button>
       <button class="nav-btn" id="nav-add" onclick="navigate('add')">➕<span class="tooltip">Ajouter un article</span></button>
       <hr class="nav-sep">
@@ -531,7 +534,7 @@ function doLogin() {
   cart = [];
   scannedProduct = null;
   updateNet();
-  navigate('quick');
+  navigate('pos');
 }
 
 function doLogout() {
@@ -560,8 +563,7 @@ function navigate(view) {
   const navEl = document.getElementById('nav-'+view);
   if (navEl) navEl.classList.add('active');
   const pc = document.getElementById('page-content');
-  if (view === 'quick') renderQuick(pc);
-  else if (view === 'reports') renderReports(pc);
+  if (view === 'reports') renderReports(pc);
   else if (view === 'pos') renderPOS(pc);
   else if (view === 'stock') renderStock(pc);
   else if (view === 'add') renderAddProduct(pc);
@@ -581,6 +583,7 @@ function renderPOS(pc) {
   pc.innerHTML = `
   <div class="pos-layout">
     <div style="display:flex;flex-direction:column;gap:12px">
+      ${posTop()}
       <div class="card">
         <div class="section-title" style="margin-bottom:10px">📷 Scanner un article</div>
         <div class="qr-frame" id="qr-frame" onclick="startCameraScan()">
@@ -592,18 +595,15 @@ function renderPOS(pc) {
           <input id="barcode-input" placeholder="Entrer le code article manuellement (ex: VET001)" onkeydown="if(event.key==='Enter')searchBarcode()">
           <button class="btn btn-primary" onclick="searchBarcode()" style="white-space:nowrap">🔍 Rechercher</button>
         </div>
-        <div style="font-size:11px;color:var(--text-muted);margin-top:8px">
-          Codes disponibles : ${products.map(p=>`<strong>${p.barcode}</strong>`).join(' · ')}
-        </div>
       </div>
 
       ${p ? `
       <div class="card">
         <div class="product-preview">
-          <div class="product-emoji-big">${p.emoji}</div>
+          
           <div style="flex:1">
             <div style="font-size:16px;font-weight:600">${p.name}</div>
-            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${p.category} · Réf: ${p.id} · Code: ${p.barcode}</div>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">Code : ${p.barcode}</div>
             <div class="product-price">${fmtFC(p.price)}</div>
             <span class="badge ${p.stock===0?'badge-out':p.stock<=3?'badge-low':'badge-ok'}">
               ${p.stock===0?'Rupture de stock':p.stock<=3?`⚠️ Stock faible (${p.stock} restants)`:(p.noStock?'✅ Disponible':`✅ ${p.stock} en stock`)}
@@ -632,7 +632,7 @@ function renderPOS(pc) {
         ${cart.length === 0 ? `<div class="empty-state" style="padding:20px"><div class="empty-icon">🛒</div><div style="font-size:13px">Panier vide</div></div>` :
           cart.map((item,i) => `
           <div class="cart-item">
-            <span style="font-size:22px">${item.emoji}</span>
+            
             <div style="flex:1;min-width:0">
               <div style="font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.name}</div>
               <div style="font-size:12px;color:var(--text-secondary)">${fmtFC(item.price)} / u</div>
@@ -830,7 +830,7 @@ function openConfirmSale() {
       <thead><tr><th>Article</th><th style="text-align:right">Qté</th><th style="text-align:right">Sous-total</th></tr></thead>
       <tbody>
         ${cart.map(i => `<tr>
-          <td>${i.emoji} ${i.name}</td>
+          <td>${i.name}</td>
           <td style="text-align:right">${i.qty}</td>
           <td style="text-align:right;color:var(--text-accent);font-weight:600">${fmtFC(i.price*i.qty)}</td>
         </tr>`).join('')}
@@ -910,7 +910,7 @@ function printReceipt() {
       <div class="sub">${s.date} — Vendeur : ${s.seller}<br>Reçu n° ${s.id}${s.client ? `<br>Client : ${s.client}` : ''}</div>
       <hr>
       <table>
-        ${s.items.map(i => `<tr><td>${i.emoji} ${i.name} x${i.qty}</td><td class="right">${fmtFC(i.price*i.qty)}</td></tr>`).join('')}
+        ${s.items.map(i => `<tr><td>${i.name} x${i.qty}</td><td class="right">${fmtFC(i.price*i.qty)}</td></tr>`).join('')}
       </table>
       <hr>
       <table>
@@ -1017,132 +1017,67 @@ function captureChangeAndConfirm(total) {
 //  STOCK
 // ══════════════════════════════════════════════
 function renderStock(pc) {
-  const cats = [...new Set(products.map(p => p.category))];
   pc.innerHTML = `
-  <div class="section-title">Vue d'ensemble par catégorie</div>
-  <div class="cat-grid">
-    ${cats.map(cat => {
-      const ps = products.filter(p => p.category === cat);
-      const total = ps.filter(p=>!p.noStock).reduce((s,p) => s+p.stock, 0);
-      const max = ps.filter(p=>!p.noStock).reduce((s,p) => s+p.maxStock, 0);
-      const pct = max > 0 ? total/max : 1;
-      const barClass = pct === 0 ? 'background:var(--fill-danger)' : pct < 0.2 ? 'background:var(--fill-warning)' : 'background:var(--fill-success)';
-      const badgeClass = pct === 0 ? 'badge-out' : pct < 0.2 ? 'badge-low' : 'badge-ok';
-      return `<div class="cat-card">
-        <div class="cat-emoji">${ps[0].emoji}</div>
-        <div class="cat-name-text">${cat}</div>
-        <div class="cat-meta">${ps.length} articles</div>
-        <div style="margin-top:6px"><span class="badge ${badgeClass}" style="font-size:10px">${total} / ${max} en stock</span></div>
-        <div class="stock-bar-bg"><div class="stock-bar-fill" style="${barClass};width:${Math.round(pct*100)}%"></div></div>
-      </div>`;
-    }).join('')}
-  </div>
-
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-    <div class="section-title" style="margin-bottom:0">Tous les articles</div>
-    <div style="display:flex;gap:8px;align-items:center">
-      <input id="stock-search" placeholder="Rechercher..." style="width:180px" oninput="filterStockTable()">
-      <select id="stock-cat-filter" style="width:160px" onchange="filterStockTable()">
-        <option value="">Toutes les catégories</option>
-        ${cats.map(c=>`<option>${c}</option>`).join('')}
-      </select>
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+    <div class="section-title" style="margin-bottom:0">Stock — ${products.length} article(s)</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <input id="stock-search" placeholder="Rechercher..." style="width:170px" oninput="filterStockTable()">
+      <button class="btn btn-sm btn-danger" id="del-sel" onclick="confirmDeleteSelected()" disabled>Supprimer la sélection</button>
+      <button class="btn btn-sm btn-danger" onclick="confirmDeleteAll()" ${products.length ? '' : 'disabled'}>Tout supprimer</button>
     </div>
   </div>
-
-  <div class="card" style="padding:0;overflow:hidden">
-    <table class="data-table" id="stock-table">
-      <thead>
-        <tr>
-          <th>Article</th>
-          <th>Catégorie</th>
-          <th>Code</th>
-          <th style="text-align:right">Prix</th>
-          <th style="text-align:center">Stock</th>
-          <th style="text-align:center">Statut</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody id="stock-tbody">
-        ${buildStockRows(products)}
-      </tbody>
-    </table>
-  </div>`;
+  <div class="card" style="padding:0;overflow:hidden"><table class="data-table"><thead><tr>
+    <th style="width:34px"><input type="checkbox" id="sel-all" style="width:auto" onchange="toggleAll(this.checked)"></th>
+    <th>Article</th><th>Code</th><th style="text-align:right">Prix</th><th style="text-align:center">Stock</th><th></th></tr></thead>
+    <tbody id="stock-tbody">${buildStockRows(products)}</tbody></table></div>`;
 }
 
 function buildStockRows(ps) {
-  return ps.map(p => {
-    const pct = p.maxStock > 0 ? p.stock/p.maxStock : 0;
-    const cls = p.stock===0?'badge-out':pct<0.2?'badge-low':'badge-ok';
-    const label = p.stock===0?'Rupture':pct<0.2?'Faible':'OK';
-    return `<tr data-cat="${p.category}" data-name="${p.name.toLowerCase()}">
-      <td><span style="margin-right:6px">${p.emoji}</span>${p.name}</td>
-      <td style="color:var(--text-secondary)">${p.category}</td>
-      <td style="font-family:monospace;font-size:12px;color:var(--text-muted)">${p.barcode}</td>
-      <td style="text-align:right;color:var(--text-accent);font-weight:600">${fmtFC(p.price)}</td>
-      <td style="text-align:center;font-weight:600">${p.noStock?'non suivi':`${p.stock} <span style="color:var(--text-muted);font-weight:400">/ ${p.maxStock}</span>`}</td>
-      <td style="text-align:center"><span class="badge ${cls}">${label}</span></td>
-      <td style="text-align:right">
-        <button class="btn btn-sm" onclick="openEditProduct('${p.id}')">✏️ Modifier</button>
-      </td>
-    </tr>`;
-  }).join('');
+  if (!ps.length) return '<tr><td colspan="6"><div class="empty-state">Aucun article. Ajoutez-en depuis ➕.</div></td></tr>';
+  return ps.map(p => `<tr data-name="${esc(p.name.toLowerCase())}">
+    <td><input type="checkbox" class="sel-cb" value="${esc(p.id)}" style="width:auto" onchange="updateSel()"></td>
+    <td>${esc(p.name)}</td>
+    <td style="font-family:monospace;font-size:12px;color:var(--text-muted)">${esc(p.barcode)}</td>
+    <td style="text-align:right;color:var(--text-accent);font-weight:600">${fmtFC(p.price)}<div style="font-size:11px;color:var(--text-muted);font-weight:400">≈ ${fmtUSD(fcToUsd(p.price))}</div></td>
+    <td style="text-align:center">${p.noStock ? '<span style="color:var(--text-muted)">non suivi</span>' : `<b>${p.stock}</b> <span style="color:var(--text-muted)">/ ${p.maxStock}</span>`}</td>
+    <td style="text-align:right"><button class="btn btn-sm" onclick="openEditProduct('${p.id}')">✏️ Modifier</button></td></tr>`).join('');
 }
 
 function filterStockTable() {
-  const q = (document.getElementById('stock-search').value||'').toLowerCase();
-  const cat = document.getElementById('stock-cat-filter').value;
-  const rows = document.querySelectorAll('#stock-tbody tr');
-  rows.forEach(row => {
-    const matchName = row.dataset.name.includes(q);
-    const matchCat = !cat || row.dataset.cat === cat;
-    row.style.display = matchName && matchCat ? '' : 'none';
-  });
+  const q = (document.getElementById('stock-search').value || '').toLowerCase();
+  document.querySelectorAll('#stock-tbody tr[data-name]').forEach(r => r.style.display = r.dataset.name.includes(q) ? '' : 'none');
 }
 
 function openEditProduct(id) {
-  const p = products.find(x => x.id === id);
-  if (!p) return;
-  const cats = [...new Set(products.map(x => x.category))];
+  const p = products.find(x => x.id === id); if (!p) return;
   openModal(`
     <div class="modal-title">✏️ Modifier l'article</div>
     <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="form-field"><label>Nom de l'article *</label><input id="e-name" value="${esc(p.name)}"></div>
+      <div class="form-field"><label>Prix *</label><div class="row"><input id="e-price" type="number" min="0" value="${p.price}"><select id="e-cur" style="width:90px"><option value="FC">Fc</option><option value="USD">$</option></select></div></div>
       <div class="form-grid">
-        <div class="form-field"><label>Emoji</label><input id="e-emoji" value="${p.emoji}" maxlength="2" style="font-size:18px"></div>
-        <div class="form-field"><label>Code / QR</label><input id="e-barcode" value="${p.barcode}"></div>
+        <div class="form-field"><label>Code (facultatif)</label><input id="e-barcode" value="${esc(p.barcode)}"></div>
+        <div class="form-field"><label>Stock maximum (facultatif)</label><input id="e-max" type="number" min="1" value="${p.noStock ? '' : p.maxStock}" placeholder="Vide = non suivi"></div>
       </div>
-      <div class="form-field"><label>Nom de l'article</label><input id="e-name" value="${p.name}"></div>
-      <div class="form-field"><label>Catégorie</label>
-        <select id="e-cat">${cats.map(c=>`<option ${c===p.category?'selected':''}>${c}</option>`).join('')}<option value="__new">+ Nouvelle catégorie</option></select>
-      </div>
-      <div class="form-grid">
-        <div class="form-field"><label>Prix (Fc)</label><input id="e-price" type="number" step="50" min="0" value="${p.price}"></div>
-        <div class="form-field"><label>Stock actuel</label><input id="e-stock" type="number" min="0" value="${p.stock}"></div>
-        <div class="form-field"><label>Stock maximum</label><input id="e-max" type="number" min="1" value="${p.maxStock}"></div>
-      </div>
+      ${p.noStock ? '' : `<div class="form-field"><label>Stock actuel</label><input id="e-stock" type="number" min="0" value="${p.stock}"></div>`}
     </div>
     <div class="modal-actions">
       <button class="btn btn-primary" style="flex:1;justify-content:center" onclick="saveEdit('${p.id}')">💾 Enregistrer</button>
       <button class="btn btn-danger" onclick="confirmDeleteProduct('${p.id}')">🗑 Supprimer</button>
       <button class="btn" onclick="closeModal()">Annuler</button>
-    </div>
-  `);
+    </div>`);
 }
 
 function saveEdit(id) {
   const p = products.find(x => x.id === id);
-  let cat = document.getElementById('e-cat').value;
-  if (cat === '__new') { cat = prompt('Nouvelle catégorie :') || p.category; }
-  p.emoji = document.getElementById('e-emoji').value || p.emoji;
-  p.name = document.getElementById('e-name').value.trim() || p.name;
-  p.category = cat;
+  const name = document.getElementById('e-name').value.trim(), v = parseFloat(document.getElementById('e-price').value);
+  if (!name || isNaN(v) || v < 0) { toast('Nom et prix obligatoires', '⚠️'); return; }
+  p.name = name; p.price = priceFC(v, document.getElementById('e-cur').value);
   p.barcode = document.getElementById('e-barcode').value.trim().toUpperCase() || p.barcode;
-  p.price = parseFloat(document.getElementById('e-price').value) || p.price;
-  p.stock = parseInt(document.getElementById('e-stock').value) || 0;
-  p.maxStock = parseInt(document.getElementById('e-max').value) || p.maxStock;
-  saveProducts();
-  closeModal();
-  toast('Article mis à jour', '✅');
-  navigate('stock');
+  const mx = parseInt(document.getElementById('e-max').value) || 0, st = document.getElementById('e-stock');
+  if (!mx) { p.noStock = true; p.stock = p.maxStock = 999999; }
+  else { p.noStock = false; p.maxStock = mx; p.stock = st ? (parseInt(st.value) || 0) : mx; }
+  saveProducts(); closeModal(); toast('Article mis à jour', '✅'); navigate('stock');
 }
 
 function confirmDeleteProduct(id) {
@@ -1169,169 +1104,76 @@ function deleteProduct(id) {
 //  AJOUT D'ARTICLE
 // ══════════════════════════════════════════════
 function renderAddProduct(pc) {
-  const cats = [...new Set(products.map(p => p.category))];
   pc.innerHTML = `
   <div class="section-title">Ajouter un article</div>
   <div class="card" style="margin-bottom:16px">
     <div class="form-grid" style="margin-bottom:12px">
-      <div class="form-field"><label>Emoji 🏷️</label><input id="f-emoji" placeholder="👕" maxlength="2" style="font-size:18px"></div>
-      <div class="form-field"><label>Code barres / QR (facultatif)</label><input id="f-barcode" placeholder="Laisser vide = code automatique"></div>
-      <div class="form-field" style="grid-column:1/-1"><label>Nom de l'article *</label><input id="f-name" placeholder="ex: T-shirt rouge taille M"></div>
-      <div class="form-field"><label>Catégorie *</label>
-        <select id="f-cat">
-          ${cats.map(c=>`<option>${c}</option>`).join('')}
-          <option value="__new">+ Nouvelle catégorie</option>
-        </select>
-      </div>
-      <div class="form-field"><label>Prix (Fc) *</label><input id="f-price" type="number" step="50" min="0" placeholder="0"></div>
-      <div class="form-field"><label>Stock (facultatif)</label><input id="f-stock" type="number" min="0" placeholder="Vide = stock non suivi"></div>
-      <div class="form-field"><label>Stock maximum</label><input id="f-max" type="number" min="1" placeholder="50" value="50"></div>
+      <div class="form-field" style="grid-column:1/-1"><label>Nom de l'article *</label><input id="f-name" placeholder="ex : Bague"></div>
+      <div class="form-field"><label>Prix *</label>
+        <div class="row"><input id="f-price" type="number" min="0" placeholder="10000" oninput="hintPrice()"><select id="f-cur" style="width:90px" onchange="hintPrice()"><option value="FC">Fc</option><option value="USD">$</option></select></div>
+        <div id="f-hint" style="font-size:11px;color:var(--text-muted);min-height:14px"></div></div>
+      <div class="form-field"><label>Stock maximum (facultatif)</label><input id="f-max" type="number" min="1" placeholder="Vide = stock non suivi"></div>
+      <div class="form-field"><label>Code barres / QR (facultatif)</label><input id="f-barcode" placeholder="Vide = code automatique"></div>
     </div>
-    <div style="display:flex;gap:8px">
-      <button class="btn btn-primary" onclick="addProduct()" style="justify-content:center">➕ Ajouter l'article</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-primary" onclick="addProduct()">➕ Ajouter l'article</button>
       <button class="btn" onclick="clearAddForm()">Réinitialiser</button>
-      <button class="btn" onclick="openBulkAdd()" style="margin-left:auto">📋 Ajout multiple (plusieurs codes)</button>
+      <button class="btn" onclick="openBulkAdd()" style="margin-left:auto">📋 Ajout multiple</button>
     </div>
   </div>
-
   <div class="section-title">Articles récents</div>
   <div style="display:flex;flex-direction:column;gap:8px">
-    ${[...products].reverse().slice(0,6).map(p => `
-    <div style="display:flex;align-items:center;gap:12px;background:var(--surface-2);border:0.5px solid var(--border);border-radius:var(--radius);padding:10px 14px">
-      <span style="font-size:24px">${p.emoji}</span>
-      <div style="flex:1">
-        <div style="font-size:13px;font-weight:600">${p.name}</div>
-        <div style="font-size:12px;color:var(--text-secondary)">${p.category} · Code: ${p.barcode}</div>
-      </div>
-      <div style="text-align:right">
-        <div style="font-size:14px;font-weight:700;color:var(--text-accent)">${fmtFC(p.price)}</div>
-        <span class="badge ${p.stock===0?'badge-out':p.stock<=3?'badge-low':'badge-ok'}" style="font-size:10px">${p.noStock?'non suivi':p.stock+' en stock'}</span>
-      </div>
-    </div>`).join('')}
+    ${[...products].reverse().slice(0, 6).map(p => `<div style="display:flex;align-items:center;gap:12px;background:var(--surface-2);border:0.5px solid var(--border);border-radius:var(--radius);padding:10px 14px">
+      <div style="flex:1"><div style="font-size:13px;font-weight:600">${esc(p.name)}</div><div style="font-size:12px;color:var(--text-muted)">Code : ${esc(p.barcode)}</div></div>
+      <div style="font-size:14px;font-weight:700;color:var(--text-accent)">${fmtFC(p.price)}</div></div>`).join('')}
   </div>`;
 }
 
 function addProduct() {
-  const name = document.getElementById('f-name').value.trim();
-  const price = parseFloat(document.getElementById('f-price').value);
-  const stockRaw = document.getElementById('f-stock').value.trim();
-  const noStock = stockRaw === '';
-  const stock = noStock ? 999999 : (parseInt(stockRaw) || 0);
-  const max = parseInt(document.getElementById('f-max').value) || 50;
-  let cat = document.getElementById('f-cat').value;
-  const barcode = document.getElementById('f-barcode').value.trim().toUpperCase() || ('A' + Date.now().toString(36).toUpperCase());
-  const emoji = document.getElementById('f-emoji').value.trim() || '🏷️';
-
-  if (!name) { toast('Entrez un nom d\'article','⚠️'); return; }
-  if (isNaN(price) || price < 0) { toast('Prix invalide','⚠️'); return; }
-  if (!barcode) { toast('Entrez un code barres','⚠️'); return; }
-  if (products.find(p => p.barcode === barcode)) { toast('Ce code barres est déjà utilisé','⚠️'); return; }
-  if (cat === '__new') { cat = prompt('Nom de la nouvelle catégorie :'); if (!cat) return; }
-
-  const id = 'P' + String(Date.now()).slice(-6);
-  products.push({ id, name, category: cat, emoji, price, stock, maxStock: noStock ? 999999 : max, barcode, noStock });
-  saveProducts();
-  toast(`"${name}" ajouté au stock`, '✅');
-  navigate('add');
+  const name = document.getElementById('f-name').value.trim(), raw = parseFloat(document.getElementById('f-price').value);
+  const code = document.getElementById('f-barcode').value.trim().toUpperCase();
+  if (!name) { toast("Entrez un nom d'article", '⚠️'); return; }
+  if (isNaN(raw) || raw < 0) { toast('Entrez un prix valide', '⚠️'); return; }
+  if (code && products.find(p => p.barcode === code)) { toast('Ce code est déjà utilisé', '⚠️'); return; }
+  products.push(mkProduct(name, priceFC(raw, document.getElementById('f-cur').value), parseInt(document.getElementById('f-max').value) || 0, code, 0));
+  saveProducts(); toast(`"${name}" ajouté`, '✅'); navigate('add');
 }
 
-function clearAddForm() {
-  ['f-name','f-price','f-barcode','f-emoji'].forEach(id => document.getElementById(id).value = '');
-  document.getElementById('f-stock').value = '';
-  document.getElementById('f-max').value = '50';
-}
+function clearAddForm() { ['f-name','f-price','f-barcode','f-max'].forEach(i => document.getElementById(i).value = ''); hintPrice(); }
 
 // ══════════════════════════════════════════════
 //  AJOUT MULTIPLE (plusieurs articles / codes d'un coup)
 // ══════════════════════════════════════════════
 function openBulkAdd() {
-  const cats = [...new Set(products.map(p => p.category))];
   openModal(`
     <div class="modal-title">📋 Ajout multiple d'articles</div>
-    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px">
-      Un article par ligne, séparé par des points-virgules :<br>
-      <strong>Code ; Nom ; Prix ; Stock ; Catégorie (optionnel) ; Emoji (optionnel)</strong><br>
-      Exemple pour des billets d'événement :<br>
-      <span style="font-family:monospace;font-size:11px">TICKET001;Billet VIP;25000;50;Billets;🎟️</span><br>
-      <span style="font-family:monospace;font-size:11px">TICKET002;Billet Standard;10000;200;Billets;🎫</span>
-    </div>
-    <div class="form-grid" style="margin-bottom:10px">
-      <div class="form-field">
-        <label>Catégorie par défaut (si non précisée sur la ligne)</label>
-        <input id="bulk-default-cat" placeholder="ex: Billets" list="bulk-cat-list">
-        <datalist id="bulk-cat-list">${cats.map(c=>`<option value="${c}">`).join('')}</datalist>
-      </div>
-      <div class="form-field">
-        <label>Stock maximum par défaut</label>
-        <input id="bulk-default-max" type="number" min="1" value="1000">
-      </div>
-    </div>
-    <div class="form-field">
-      <label>Articles (un par ligne)</label>
-      <textarea id="bulk-lines" rows="8" style="font-family:monospace;font-size:12px;resize:vertical" placeholder="TICKET001;Billet VIP;25000;50;Billets;🎟️"></textarea>
-    </div>
-    <div id="bulk-preview" style="font-size:12px;color:var(--text-secondary);margin-top:8px;min-height:16px"></div>
+    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px">Un article par ligne : <strong>Nom ; Prix</strong><br>Facultatif ensuite : <strong>; Stock maximum ; Code</strong><br>
+      <span style="font-family:monospace;font-size:11px">Bague;10000</span><br><span style="font-family:monospace;font-size:11px">Figurine;35000;20</span></div>
+    <div class="form-field" style="margin-bottom:10px"><label>Monnaie des prix</label><select id="bulk-cur"><option value="FC">Franc congolais (Fc)</option><option value="USD">Dollar ($)</option></select></div>
+    <div class="form-field"><label>Articles (un par ligne)</label><textarea id="bulk-lines" rows="8" style="font-family:monospace;font-size:12px;resize:vertical" placeholder="Bague;10000"></textarea></div>
+    <div id="bulk-preview" style="font-size:12px;margin-top:8px;min-height:16px"></div>
     <div class="modal-actions">
       <button class="btn btn-primary" style="flex:1;justify-content:center" onclick="processBulkAdd()">✅ Ajouter tous les articles</button>
       <button class="btn" onclick="closeModal()">Annuler</button>
-    </div>
-  `);
+    </div>`);
 }
 
-function parseBulkLine(line, defaultCat, defaultMax) {
-  const parts = line.split(';').map(x => x.trim());
-  const [codeRaw, nameRaw, priceRaw, stockRaw, catRaw, emojiRaw] = parts;
-  const barcode = (codeRaw || '').toUpperCase();
-  const name = nameRaw || '';
-  const price = parseFloat(priceRaw);
-  const stock = parseInt(stockRaw);
-  const category = catRaw || defaultCat || 'Divers';
-  const emoji = emojiRaw || '🏷️';
-  return { barcode, name, price, stock: isNaN(stock) ? 0 : stock, category, emoji, maxStock: defaultMax };
-}
+
 
 function processBulkAdd() {
-  const rawText = document.getElementById('bulk-lines').value;
-  const defaultCat = document.getElementById('bulk-default-cat').value.trim();
-  const defaultMax = parseInt(document.getElementById('bulk-default-max').value) || 1000;
-  const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-
-  if (lines.length === 0) { toast('Entrez au moins une ligne','⚠️'); return; }
-
-  const toAdd = [];
-  const errors = [];
-  const seenCodes = new Set();
-
-  lines.forEach((line, idx) => {
-    const item = parseBulkLine(line, defaultCat, defaultMax);
-    if (!item.barcode) { errors.push(`Ligne ${idx+1} : code manquant`); return; }
-    if (!item.name) { errors.push(`Ligne ${idx+1} (${item.barcode}) : nom manquant`); return; }
-    if (isNaN(item.price) || item.price < 0) { errors.push(`Ligne ${idx+1} (${item.barcode}) : prix invalide`); return; }
-    if (products.find(p => p.barcode === item.barcode) || seenCodes.has(item.barcode)) {
-      errors.push(`Ligne ${idx+1} : code "${item.barcode}" déjà utilisé — ignoré`); return;
-    }
-    seenCodes.add(item.barcode);
-    toAdd.push(item);
+  const cur = document.getElementById('bulk-cur').value, errors = [], toAdd = [], seen = new Set();
+  document.getElementById('bulk-lines').value.split('\n').map(l => l.trim()).filter(Boolean).forEach((line, i) => {
+    const [name, pr, mx, cd] = line.split(';').map(x => x.trim());
+    const price = parseFloat((pr || '').replace(/\s/g, '').replace(',', '.')), code = (cd || '').toUpperCase();
+    if (!name) { errors.push(`Ligne ${i+1} : nom manquant`); return; }
+    if (isNaN(price) || price < 0) { errors.push(`Ligne ${i+1} (${name}) : prix invalide`); return; }
+    if (code && (seen.has(code) || products.find(p => p.barcode === code))) { errors.push(`Ligne ${i+1} : code ${code} déjà utilisé`); return; }
+    if (code) seen.add(code);
+    toAdd.push(mkProduct(name, priceFC(price, cur), parseInt(mx) || 0, code, i));
   });
-
-  if (toAdd.length === 0) {
-    toast('Aucun article valide à ajouter — vérifiez le format', '⚠️');
-    if (errors.length) document.getElementById('bulk-preview').innerHTML = errors.map(e=>`<div style="color:var(--text-danger)">${e}</div>`).join('');
-    return;
-  }
-
-  toAdd.forEach((item, i) => {
-    const id = 'P' + String(Date.now()).slice(-6) + '_' + i;
-    products.push({
-      id, name: item.name, category: item.category, emoji: item.emoji,
-      price: item.price, stock: item.stock, maxStock: item.maxStock || item.stock || 1000,
-      barcode: item.barcode
-    });
-  });
-  saveProducts();
-  closeModal();
-  toast(`${toAdd.length} article(s) ajouté(s)${errors.length ? ` — ${errors.length} ligne(s) ignorée(s)` : ''}`, '✅');
-  navigate('add');
+  if (!toAdd.length) { document.getElementById('bulk-preview').innerHTML = errors.map(e => `<div style="color:var(--text-danger)">${esc(e)}</div>`).join('') || 'Aucune ligne.'; return; }
+  products.push(...toAdd); saveProducts(); closeModal();
+  toast(`${toAdd.length} article(s) ajouté(s)${errors.length ? ` — ${errors.length} ligne(s) ignorée(s)` : ''}`, '✅'); navigate('add');
 }
 
 // ══════════════════════════════════════════════
@@ -1382,7 +1224,7 @@ function renderHistory(pc) {
       ${s.client ? `<div style="font-size:12px;color:var(--text-primary);margin-bottom:6px">👤 Client : <strong>${s.client}</strong></div>` : ''}
       ${s.payCurrency === 'USD' ? `<div style="font-size:11px;color:var(--text-accent);margin-bottom:6px">💵 Payé en dollars : ${fmtUSD(s.receivedForeign)} (1$ = ${fmtFC(s.rateUsed||0)})</div>` : ''}
       <div style="display:flex;flex-wrap:wrap;gap:6px">
-        ${s.items.map(i=>`<span style="font-size:12px;background:var(--surface-1);border:0.5px solid var(--border);border-radius:var(--radius);padding:3px 8px">${i.emoji} ${i.name} × ${i.qty}</span>`).join('')}
+        ${s.items.map(i=>`<span style="font-size:12px;background:var(--surface-1);border:0.5px solid var(--border);border-radius:var(--radius);padding:3px 8px">${i.name} × ${i.qty}</span>`).join('')}
       </div>
     </div>`).join('')}
   </div>
@@ -1723,7 +1565,7 @@ function wipeSales() {
 }
 function refreshSales() {
   if (!currentUser) return;
-  if (currentView === 'quick') fillQuick();
+  if (currentView === 'pos') fillQuick();
   else if (currentView === 'reports' || currentView === 'history') navigate(currentView);
 }
 
@@ -1789,13 +1631,10 @@ function parseQuick(txt) {
 function quickSell() {
   const inp = document.getElementById('q-line'), it = parseQuick(inp.value);
   if (!it) { toast('Écrivez le nom puis le prix, ex : collier 15000', '⚠️'); return; }
-  const cl = (document.getElementById('q-client').value || '').trim();
-  addSale({ id: 'V' + Date.now(), ts: Date.now(), date: new Date().toLocaleString('fr-FR'), seller: currentUser.name,
-    items: [{ id: 'LIBRE', name: it.name, emoji: '🏷️', price: it.price, qty: it.qty }], total: it.price * it.qty,
-    received: null, change: null, client: cl, payCurrency: null, receivedForeign: null, rateUsed: null });
-  inp.value = ''; document.getElementById('q-client').value = '';
-  toast(`${it.name} — ${fmtFC(it.price * it.qty)} enregistré`, '✅');
-  fillQuick(); inp.focus();
+  const id = 'LIBRE:' + it.name.toLowerCase() + ':' + it.price, ex = cart.find(i => i.id === id);
+  if (ex) ex.qty += it.qty; else cart.push({ id, name: it.name, emoji: '', price: it.price, qty: it.qty });
+  navigate('pos'); toast(`${it.name} ajouté au panier`, '✅');
+  setTimeout(() => { const q = document.getElementById('q-line'); if (q) q.focus(); }, 0);
 }
 function delSale(id) {
   if (!confirm('Annuler cette vente ?')) return;
@@ -1803,28 +1642,7 @@ function delSale(id) {
   if (useFirebase) ventesCol.doc(id).delete().catch(e => console.warn(e));
   fillQuick();
 }
-function renderQuick(pc) {
-  pc.innerHTML = `
-  <div class="hero">
-    <div style="font-size:12px;color:var(--text-secondary)">Ventes d'aujourd'hui</div>
-    <div class="hero-total" id="q-total"></div>
-    <div id="q-count" style="font-size:13px;color:var(--text-secondary);margin-top:2px"></div>
-  </div>
-  <div class="card" style="margin-bottom:16px">
-    <div class="section-title">Vente rapide</div>
-    <div class="manual-search">
-      <input id="q-line" class="q-input" list="q-names" autocomplete="off" placeholder="ex : collier 15000   ou   bague 10 000 x2" onkeydown="if(event.key==='Enter')quickSell()">
-      <button class="btn btn-primary" onclick="quickSell()">Enregistrer</button>
-    </div>
-    <datalist id="q-names"></datalist>
-    <input id="q-client" placeholder="Nom du client (facultatif)" style="margin-top:8px">
-    <div style="font-size:11px;color:var(--text-muted);margin-top:8px">Écrivez le nom de l'article puis son prix en Fc. Ajoutez « x2 » pour plusieurs exemplaires. Aucun code ni stock nécessaire.</div>
-  </div>
-  <div class="section-title">Liste du jour</div>
-  <div class="card" style="padding:0;overflow:hidden" id="q-list"></div>`;
-  fillQuick();
-  document.getElementById('q-line').focus();
-}
+
 function fillQuick() {
   const tEl = document.getElementById('q-total'); if (!tEl) return;
   const tk = todayKey(), list = salesHistory.filter(s => dayKey(saleTs(s)) === tk);
@@ -1901,6 +1719,66 @@ function exportReport() {
   document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(a.href);
   toast('Rapport exporté — ouvrez-le avec Excel', '✅');
 }
+
+// ══════════════════════════════════════════════
+//  CAISSE : vente rapide + liste d'articles ; ARTICLES ; SUPPRESSION
+// ══════════════════════════════════════════════
+function priceFC(v, cur) { return cur === 'USD' ? Math.round(v * exchangeRate) : v; }
+function hintPrice() {
+  const v = parseFloat(document.getElementById('f-price').value), h = document.getElementById('f-hint');
+  h.textContent = (document.getElementById('f-cur').value === 'USD' && v > 0) ? `≈ ${fmtFC(v * exchangeRate)} (1 $ = ${fmtFC(exchangeRate)})` : '';
+}
+function mkProduct(name, price, max, code, i) {
+  const t = Date.now().toString(36).toUpperCase();
+  return { id: 'P' + String(Date.now()).slice(-6) + '_' + i, name, category: 'Articles', emoji: '', price,
+    stock: max || 999999, maxStock: max || 999999, noStock: !max, barcode: code || ('A' + t + i) };
+}
+function posTop() {
+  const tiles = products.map(p => `<button class="ptile" data-name="${esc(p.name.toLowerCase())}" ${!p.noStock && p.stock === 0 ? 'disabled' : ''} onclick="tapProduct('${p.id}')"><span>${esc(p.name)}</span><b>${fmtFC(p.price)}</b><small>${p.noStock ? '' : (p.stock === 0 ? 'Rupture' : p.stock + ' en stock')}</small></button>`).join('');
+  return `
+  <div class="hero"><div style="font-size:12px;color:var(--text-secondary)">Ventes d'aujourd'hui</div>
+    <div class="hero-total" id="q-total"></div><div id="q-count" style="font-size:13px;color:var(--text-secondary)"></div></div>
+  <div class="card">
+    <div class="section-title" style="margin-bottom:10px">Vente rapide</div>
+    <div class="manual-search"><input id="q-line" class="q-input" list="q-names" autocomplete="off" placeholder="ex : collier 15000   ou   bague 10 000 x2" onkeydown="if(event.key==='Enter')quickSell()"><button class="btn btn-primary" onclick="quickSell()">Ajouter</button></div>
+    <datalist id="q-names"></datalist>
+    <div style="font-size:11px;color:var(--text-muted);margin-top:8px">Nom puis prix en Fc ; « x2 » pour plusieurs. L'article est ajouté au panier, sans code ni stock.</div>
+  </div>
+  <div class="card">
+    <div class="section-title" style="margin-bottom:0">Mes articles</div>
+    ${products.length ? `<input id="pos-search" placeholder="Rechercher un article..." style="margin-top:10px" oninput="filterPos()"><div class="ptiles">${tiles}</div>` : '<div class="empty-state" style="padding:16px">Aucun article enregistré. Ajoutez-en avec ➕ ou utilisez la vente rapide.</div>'}
+  </div>
+  <div class="section-title" style="margin-top:4px">Liste du jour</div>
+  <div class="card" style="padding:0;overflow:hidden" id="q-list"></div>`;
+}
+function tapProduct(id) { scannedProduct = products.find(p => p.id === id); addToCart(); }
+function filterPos() {
+  const q = (document.getElementById('pos-search').value || '').toLowerCase();
+  document.querySelectorAll('.ptile').forEach(b => b.style.display = b.dataset.name.includes(q) ? '' : 'none');
+}
+function toggleAll(on) { document.querySelectorAll('#stock-tbody tr').forEach(r => { const c = r.querySelector('.sel-cb'); if (c && r.style.display !== 'none') c.checked = on; }); updateSel(); }
+function updateSel() {
+  const n = document.querySelectorAll('.sel-cb:checked').length, b = document.getElementById('del-sel');
+  b.disabled = n === 0; b.textContent = n ? `Supprimer la sélection (${n})` : 'Supprimer la sélection';
+}
+let pendingDel = [];
+function confirmDeleteSelected() {
+  pendingDel = [...document.querySelectorAll('.sel-cb:checked')].map(c => c.value);
+  if (!pendingDel.length) return;
+  openModal(`<div class="modal-title">🗑 Supprimer la sélection</div>
+    <div style="margin-bottom:16px;color:var(--text-secondary)">Supprimer <strong>${pendingDel.length} article(s)</strong> du stock et de la base de données ? Les ventes déjà faites sont conservées. Cette action est irréversible.</div>
+    <div class="modal-actions"><button class="btn btn-danger" style="flex:1;justify-content:center" onclick="doDeleteSelected()">Supprimer</button><button class="btn" onclick="closeModal()">Annuler</button></div>`);
+}
+function doDeleteSelected() {
+  products = products.filter(p => !pendingDel.includes(p.id)); saveProducts(); closeModal();
+  toast(`${pendingDel.length} article(s) supprimé(s)`, '✅'); navigate('stock');
+}
+function confirmDeleteAll() {
+  openModal(`<div class="modal-title">🗑 Tout supprimer</div>
+    <div style="margin-bottom:16px;color:var(--text-secondary)">Supprimer <strong>les ${products.length} articles</strong> du stock et de la base de données ? Les ventes déjà faites sont conservées. Cette action est irréversible.</div>
+    <div class="modal-actions"><button class="btn btn-danger" style="flex:1;justify-content:center" onclick="doDeleteAll()">Tout supprimer</button><button class="btn" onclick="closeModal()">Annuler</button></div>`);
+}
+function doDeleteAll() { products = []; cart = []; scannedProduct = null; saveProducts(); closeModal(); toast('Tous les articles ont été supprimés', '✅'); navigate('stock'); }
 
 initData();
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(() => {});
