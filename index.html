@@ -3,6 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0e0f11">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="OTA World">
 <title>Otaworld243</title>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -572,7 +578,7 @@ function navigate(view) {
   else if (view === 'add') renderAddProduct(pc);
   else if (view === 'history') renderHistory(pc);
   else if (view === 'users') renderUsers(pc);
-  else if (view === 'settings') renderSettings(pc);
+  else if (view === 'settings') { renderSettings(pc); pc.insertAdjacentHTML('beforeend', notifCard()); }
 }
 
 // ══════════════════════════════════════════════
@@ -1889,6 +1895,59 @@ function saveLinePrice(i) {
   if (isNaN(v) || v < 0) { toast('Prix invalide', '⚠️'); return; }
   if (it.cur === 'USD') { it.orig = v; it.price = Math.round(v * exchangeRate); } else it.price = v;
   closeModal(); navigate('pos');
+}
+
+// ══════════════════════════════════════════════
+//  INSTALLATION + NOTIFICATION QUOTIDIENNE (23h)
+// ══════════════════════════════════════════════
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (currentUser && currentView === 'settings') navigate('settings'); });
+window.addEventListener('appinstalled', () => { installEvt = null; toast('Application installée', '✅'); });
+const notifOn = () => load('notif_on', false) && 'Notification' in window && Notification.permission === 'granted';
+function dayTotals(key) {
+  const L = saleLines(salesHistory.filter(s => dayKey(saleTs(s)) === key));
+  return { n: new Set(L.map(l => l.id)).size, q: L.reduce((a, l) => a + l.qty, 0), t: L.reduce((a, l) => a + l.price * l.qty, 0) };
+}
+async function showSummary(key, title) {
+  const d = dayTotals(key);
+  const body = d.n ? `${d.n} vente(s) · ${d.q} article(s)\nTotal : ${fmtFC(d.t)}` : 'Aucune vente enregistrée.';
+  const opts = { body, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'resume-' + key };
+  try { const reg = await navigator.serviceWorker.ready; await reg.showNotification(title, opts); }
+  catch (e) { try { new Notification(title, opts); } catch (e2) { toast(title + ' — ' + body, '🔔'); } }
+}
+function checkDailyNotif() {
+  if (!currentUser || currentUser.role !== 'admin' || !isDataReady || !notifOn()) return;
+  const now = new Date(), tk = todayKey(), last = load('notif_last', ''), y = dayKey(Date.now() - 864e5);
+  if (now.getHours() >= 23) {
+    if (last !== tk) { save('notif_last', tk); showSummary(tk, '📊 Ventes du jour — OTA World'); }
+  } else if (last < y && load('notif_since', tk) <= y && dayTotals(y).n) {
+    save('notif_last', y); showSummary(y, '📊 Résumé d\u2019hier — OTA World');
+  }
+}
+setInterval(checkDailyNotif, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDailyNotif(); });
+async function enableNotifs() {
+  if (!('Notification' in window)) { toast('Notifications non prises en charge ici', '⚠️'); return; }
+  const p = await Notification.requestPermission();
+  if (p !== 'granted') { toast('Autorisation refusée — activez-la dans les réglages du navigateur', '⚠️'); return; }
+  save('notif_on', true); save('notif_since', todayKey());
+  toast('Notification quotidienne de 23h activée sur cet appareil', '✅'); navigate('settings');
+}
+function disableNotifs() { save('notif_on', false); navigate('settings'); }
+function testNotif() { showSummary(todayKey(), '📊 Test — ventes du jour'); }
+async function installApp() { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; navigate('settings'); }
+function notifCard() {
+  const on = notifOn(), perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  return `<div class="card" style="max-width:440px;margin-top:16px">
+    <div class="section-title" style="font-size:14px;margin-bottom:10px">📲 Application et notification de 23h</div>
+    ${installEvt ? `<button class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:10px" onclick="installApp()">📲 Installer sur l'écran d'accueil</button>`
+      : `<div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px">Installer : sur Android (Chrome), menu ⋮ puis « Installer l'application » ; sur iPhone (Safari), Partager puis « Sur l'écran d'accueil ».</div>`}
+    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px">Résumé des ventes du jour à 23h, pour l'administrateur, sur cet appareil. Il s'affiche si l'application est ouverte ou en arrière-plan. Si elle était fermée à 23h, le résumé arrive à la prochaine ouverture.</div>
+    ${on ? `<div style="color:var(--text-success);font-size:13px;margin-bottom:8px">✅ Activée sur cet appareil</div>
+      <div style="display:flex;gap:8px"><button class="btn btn-sm" onclick="testNotif()">Tester maintenant</button><button class="btn btn-sm btn-danger" onclick="disableNotifs()">Désactiver</button></div>`
+    : `<button class="btn btn-primary" style="width:100%;justify-content:center" onclick="enableNotifs()">🔔 Activer la notification de 23h</button>
+      ${perm === 'denied' ? '<div style="font-size:12px;color:var(--text-danger);margin-top:8px">Notifications bloquées : autorisez-les dans les réglages du navigateur pour ce site.</div>' : ''}`}
+  </div>`;
 }
 
 initData();
