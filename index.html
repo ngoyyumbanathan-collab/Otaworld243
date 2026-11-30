@@ -283,6 +283,8 @@
   .ptile{display:flex;flex-direction:column;gap:2px;text-align:left;background:var(--surface-1);border:1px solid var(--border);border-radius:6px;padding:10px;color:var(--text-primary);cursor:pointer;font:inherit}
   .ptile:hover{border-color:var(--fill-accent)}.ptile:disabled{opacity:.4;cursor:not-allowed}
   .ptile b{color:var(--text-accent);font-size:13px}.ptile small{color:var(--text-muted);font-size:11px;min-height:13px}
+  .chip{display:inline-flex;align-items:center;gap:6px;background:var(--surface-1);border:1px solid var(--border-strong);border-radius:20px;padding:5px 6px 5px 12px;font-size:13px}
+  .chip button{border:0;background:transparent;color:var(--text-muted);cursor:pointer;font-size:13px;padding:0 4px}
 </style>
 </head>
 <body>
@@ -447,6 +449,7 @@ function loadLocalFallback() {
   users = load('users', DEFAULT_USERS);
   salesHistory = load('sales', []);
   exchangeRate = load('rate', 2800);
+  owners = load('owners', ['Otaworld']);
 }
 
 // ══════════════════════════════════════════════
@@ -635,7 +638,7 @@ function renderPOS(pc) {
             
             <div style="flex:1;min-width:0">
               <div style="font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.name}</div>
-              <div style="font-size:12px;color:var(--text-secondary)">${fmtFC(item.price)} / u</div>
+              <div style="font-size:12px;color:var(--text-secondary)">${fmtFC(item.price)} / u${item.owner ? ' · 👤 ' + esc(item.owner) : ''}</div>
             </div>
             <div class="qty-ctrl">
               <button class="qty-btn" onclick="changeQty(${i},-1)">−</button>
@@ -800,14 +803,14 @@ function searchBarcode() {
 }
 
 function addToCart() {
-  if (!scannedProduct || scannedProduct.stock === 0) return;
-  const existing = cart.find(i => i.id === scannedProduct.id);
-  const inCart = existing ? existing.qty : 0;
-  if (inCart >= scannedProduct.stock) { toast('Stock insuffisant pour en ajouter davantage','⚠️'); return; }
-  if (existing) existing.qty++;
-  else cart.push({ ...scannedProduct, qty: 1 });
-  scannedProduct = null;
-  navigate('pos');
+  const p = scannedProduct; if (!p || p.stock === 0) return;
+  const inCart = cart.filter(i => i.id === p.id).reduce((a, i) => a + i.qty, 0);
+  if (inCart >= p.stock) { toast('Stock insuffisant pour en ajouter davantage', '⚠️'); return; }
+  askOwner(p.name, p.price, o => {
+    const ex = cart.find(i => i.id === p.id && i.owner === o);
+    if (ex) ex.qty++; else cart.push({ ...p, qty: 1, owner: o });
+    scannedProduct = null; navigate('pos');
+  });
 }
 
 function changeQty(idx, delta) {
@@ -830,7 +833,7 @@ function openConfirmSale() {
       <thead><tr><th>Article</th><th style="text-align:right">Qté</th><th style="text-align:right">Sous-total</th></tr></thead>
       <tbody>
         ${cart.map(i => `<tr>
-          <td>${i.name}</td>
+          <td>${i.name}${i.owner ? ` <span style="color:var(--text-muted)">· ${esc(i.owner)}</span>` : ''}</td>
           <td style="text-align:right">${i.qty}</td>
           <td style="text-align:right;color:var(--text-accent);font-weight:600">${fmtFC(i.price*i.qty)}</td>
         </tr>`).join('')}
@@ -1121,6 +1124,7 @@ function renderAddProduct(pc) {
       <button class="btn" onclick="openBulkAdd()" style="margin-left:auto">📋 Ajout multiple</button>
     </div>
   </div>
+  ${ownersCard()}
   <div class="section-title">Articles récents</div>
   <div style="display:flex;flex-direction:column;gap:8px">
     ${[...products].reverse().slice(0, 6).map(p => `<div style="display:flex;align-items:center;gap:12px;background:var(--surface-2);border:0.5px solid var(--border);border-radius:var(--radius);padding:10px 14px">
@@ -1147,7 +1151,7 @@ function clearAddForm() { ['f-name','f-price','f-barcode','f-max'].forEach(i => 
 function openBulkAdd() {
   openModal(`
     <div class="modal-title">📋 Ajout multiple d'articles</div>
-    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px">Un article par ligne : <strong>Nom ; Prix</strong><br>Facultatif ensuite : <strong>; Stock maximum ; Code</strong><br>
+    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px">Un article par ligne : <strong>Nom ; Prix</strong><br>Facultatif, à la suite : <strong>Stock maximum ; Code</strong><br>
       <span style="font-family:monospace;font-size:11px">Bague;10000</span><br><span style="font-family:monospace;font-size:11px">Figurine;35000;20</span></div>
     <div class="form-field" style="margin-bottom:10px"><label>Monnaie des prix</label><select id="bulk-cur"><option value="FC">Franc congolais (Fc)</option><option value="USD">Dollar ($)</option></select></div>
     <div class="form-field"><label>Articles (un par ligne)</label><textarea id="bulk-lines" rows="8" style="font-family:monospace;font-size:12px;resize:vertical" placeholder="Bague;10000"></textarea></div>
@@ -1224,7 +1228,7 @@ function renderHistory(pc) {
       ${s.client ? `<div style="font-size:12px;color:var(--text-primary);margin-bottom:6px">👤 Client : <strong>${s.client}</strong></div>` : ''}
       ${s.payCurrency === 'USD' ? `<div style="font-size:11px;color:var(--text-accent);margin-bottom:6px">💵 Payé en dollars : ${fmtUSD(s.receivedForeign)} (1$ = ${fmtFC(s.rateUsed||0)})</div>` : ''}
       <div style="display:flex;flex-wrap:wrap;gap:6px">
-        ${s.items.map(i=>`<span style="font-size:12px;background:var(--surface-1);border:0.5px solid var(--border);border-radius:var(--radius);padding:3px 8px">${i.name} × ${i.qty}</span>`).join('')}
+        ${s.items.map(i=>`<span style="font-size:12px;background:var(--surface-1);border:0.5px solid var(--border);border-radius:var(--radius);padding:3px 8px">${i.name} × ${i.qty}${i.owner ? ' · ' + esc(i.owner) : ''}</span>`).join('')}
       </div>
     </div>`).join('')}
   </div>
@@ -1531,7 +1535,7 @@ function saleTs(s) {
 }
 function saleLines(list) {
   const out = [];
-  list.forEach(s => (s.items || []).forEach(i => out.push({ ts: saleTs(s), id: s.id, name: i.name, price: i.price, qty: i.qty, seller: s.seller || '', client: s.client || '' })));
+  list.forEach(s => (s.items || []).forEach(i => out.push({ ts: saleTs(s), id: s.id, name: i.name, price: i.price, qty: i.qty, owner: i.owner || '', seller: s.seller || '', client: s.client || '' })));
   return out.sort((a, b) => b.ts - a.ts);
 }
 
@@ -1580,6 +1584,7 @@ async function initData() {
       products = d.products || lp || DEFAULT_PRODUCTS;
       users = d.users || lu || DEFAULT_USERS;
       exchangeRate = d.exchangeRate || lr || 2800;
+      owners = d.owners || load('owners', null) || ['Otaworld'];
       if (!snap.exists) docRef.set({ products, users, exchangeRate });
       // Migration unique : ancien format (liste de ventes dans un seul document) → une fiche par vente
       const old = (Array.isArray(d.sales) && d.sales.length) ? d.sales : (Array.isArray(ls) ? ls : []);
@@ -1596,7 +1601,7 @@ async function initData() {
       docRef.onSnapshot(sn => {
         if (!sn.exists) return;
         const x = sn.data();
-        products = x.products || products; users = x.users || users; exchangeRate = x.exchangeRate || exchangeRate;
+        products = x.products || products; users = x.users || users; exchangeRate = x.exchangeRate || exchangeRate; owners = x.owners || owners;
         refreshAfterSync();
       });
       ventesCol.onSnapshot({ includeMetadataChanges: true }, qs => {
@@ -1631,10 +1636,12 @@ function parseQuick(txt) {
 function quickSell() {
   const inp = document.getElementById('q-line'), it = parseQuick(inp.value);
   if (!it) { toast('Écrivez le nom puis le prix, ex : collier 15000', '⚠️'); return; }
-  const id = 'LIBRE:' + it.name.toLowerCase() + ':' + it.price, ex = cart.find(i => i.id === id);
-  if (ex) ex.qty += it.qty; else cart.push({ id, name: it.name, emoji: '', price: it.price, qty: it.qty });
-  navigate('pos'); toast(`${it.name} ajouté au panier`, '✅');
-  setTimeout(() => { const q = document.getElementById('q-line'); if (q) q.focus(); }, 0);
+  askOwner(it.name, it.price, o => {
+    const id = 'LIBRE:' + it.name.toLowerCase() + ':' + it.price, ex = cart.find(i => i.id === id && i.owner === o);
+    if (ex) ex.qty += it.qty; else cart.push({ id, name: it.name, emoji: '', price: it.price, qty: it.qty, owner: o });
+    navigate('pos'); toast(`${it.name} ajouté au panier`, '✅');
+    setTimeout(() => { const q = document.getElementById('q-line'); if (q) q.focus(); }, 0);
+  });
 }
 function delSale(id) {
   if (!confirm('Annuler cette vente ?')) return;
@@ -1655,7 +1662,7 @@ function fillQuick() {
     ? `<div class="empty-state"><div class="empty-icon">⚡</div><div>Aucune vente aujourd'hui. Tapez un article et son prix ci-dessus.</div></div>`
     : `<table class="data-table"><thead><tr><th>Heure</th><th>Article</th><th style="text-align:right">Prix</th><th style="text-align:right">Total</th><th>Vendeur</th><th></th></tr></thead><tbody>${L.map(l => `<tr>
       <td style="color:var(--text-muted)">${hhmm(l.ts)}</td>
-      <td>${esc(l.name)}${l.qty > 1 ? ' × ' + l.qty : ''}${l.client ? `<div style="font-size:11px;color:var(--text-muted)">👤 ${esc(l.client)}</div>` : ''}</td>
+      <td>${esc(l.name)}${l.qty > 1 ? ' × ' + l.qty : ''}${l.owner ? ` <span style="font-size:11px;color:var(--text-muted)">· ${esc(l.owner)}</span>` : ''}${l.client ? `<div style="font-size:11px;color:var(--text-muted)">👤 ${esc(l.client)}</div>` : ''}</td>
       <td style="text-align:right">${fmtFC(l.price)}</td>
       <td style="text-align:right;font-weight:600;color:var(--text-accent)">${fmtFC(l.price * l.qty)}</td>
       <td style="color:var(--text-secondary)">${esc(l.seller)}</td>
@@ -1678,9 +1685,10 @@ function setRep(mode, val) {
 function renderReports(pc) {
   const { key, list } = repSales(), L = saleLines(list);
   const T = L.reduce((a, l) => a + l.price * l.qty, 0), Q = L.reduce((a, l) => a + l.qty, 0);
-  const byArt = {}, byDay = {};
+  const byArt = {}, byDay = {}, byOwn = {};
   L.forEach(l => {
     const k = l.name.toLowerCase(); (byArt[k] = byArt[k] || { name: l.name, qty: 0, tot: 0 }); byArt[k].qty += l.qty; byArt[k].tot += l.price * l.qty;
+    const o = l.owner || 'Non précisé'; (byOwn[o] = byOwn[o] || { qty: 0, tot: 0 }); byOwn[o].qty += l.qty; byOwn[o].tot += l.price * l.qty;
     const d = dayKey(l.ts); (byDay[d] = byDay[d] || { n: new Set(), tot: 0 }); byDay[d].n.add(l.id); byDay[d].tot += l.price * l.qty;
   });
   const th = (t, r) => `<th${r ? ' style="text-align:right"' : ''}>${t}</th>`;
@@ -1701,18 +1709,22 @@ function renderReports(pc) {
   </div>
   ${L.length === 0 ? `<div class="empty-state"><div class="empty-icon">📊</div><div>Aucune vente sur cette période.</div></div>` : `
   ${repMode === 'month' ? `<div class="section-title">Par jour</div><div class="card" style="padding:0;overflow:hidden;margin-bottom:16px"><table class="data-table"><thead><tr>${th('Date')}${th('Ventes', 1)}${th('Total', 1)}</tr></thead><tbody>${Object.keys(byDay).sort().map(d => `<tr><td>${frDay(d)}</td><td style="text-align:right">${byDay[d].n.size}</td><td style="text-align:right;font-weight:600">${fmtFC(byDay[d].tot)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+  <div class="section-title">Par propriétaire</div>
+  <div class="card" style="padding:0;overflow:hidden;margin-bottom:16px"><table class="data-table"><thead><tr>${th('Propriétaire')}${th('Articles vendus', 1)}${th('Total', 1)}</tr></thead><tbody>${Object.entries(byOwn).sort((a, b) => b[1].tot - a[1].tot).map(([o, v]) => `<tr><td>${esc(o)}</td><td style="text-align:right">${v.qty}</td><td style="text-align:right;font-weight:600">${fmtFC(v.tot)}</td></tr>`).join('')}</tbody></table></div>
   <div class="section-title">Par article</div>
   <div class="card" style="padding:0;overflow:hidden;margin-bottom:16px"><table class="data-table"><thead><tr>${th('Article')}${th('Quantité', 1)}${th('Total', 1)}</tr></thead><tbody>${Object.values(byArt).sort((a, b) => b.tot - a.tot).map(a => `<tr><td>${esc(a.name)}</td><td style="text-align:right">${a.qty}</td><td style="text-align:right;font-weight:600">${fmtFC(a.tot)}</td></tr>`).join('')}</tbody></table></div>
   <div class="section-title">Détail des ventes</div>
-  <div class="card" style="padding:0;overflow:hidden"><table class="data-table"><thead><tr>${th(repMode === 'day' ? 'Heure' : 'Date')}${th('Article')}${th('Prix', 1)}${th('Qté', 1)}${th('Total', 1)}${th('Vendeur')}</tr></thead><tbody>${L.slice(0, 200).map(l => `<tr><td>${repMode === 'day' ? hhmm(l.ts) : frDay(dayKey(l.ts)) + ' ' + hhmm(l.ts)}</td><td>${esc(l.name)}</td><td style="text-align:right">${fmtFC(l.price)}</td><td style="text-align:right">${l.qty}</td><td style="text-align:right;font-weight:600">${fmtFC(l.price * l.qty)}</td><td>${esc(l.seller)}</td></tr>`).join('')}</tbody></table></div>
+  <div class="card" style="padding:0;overflow:hidden"><table class="data-table"><thead><tr>${th(repMode === 'day' ? 'Heure' : 'Date')}${th('Article')}${th('Propriétaire')}${th('Prix', 1)}${th('Qté', 1)}${th('Total', 1)}${th('Vendeur')}</tr></thead><tbody>${L.slice(0, 200).map(l => `<tr><td>${repMode === 'day' ? hhmm(l.ts) : frDay(dayKey(l.ts)) + ' ' + hhmm(l.ts)}</td><td>${esc(l.name)}</td><td>${esc(l.owner)}</td><td style="text-align:right">${fmtFC(l.price)}</td><td style="text-align:right">${l.qty}</td><td style="text-align:right;font-weight:600">${fmtFC(l.price * l.qty)}</td><td>${esc(l.seller)}</td></tr>`).join('')}</tbody></table></div>
   ${L.length > 200 ? `<div style="font-size:12px;color:var(--text-muted);margin-top:8px;text-align:center">200 premières lignes affichées — le fichier Excel contient tout.</div>` : ''}`}`;
 }
 function exportReport() {
   const { key, list } = repSales(), L = saleLines(list).reverse();
   if (!L.length) { toast('Aucune vente à exporter', '⚠️'); return; }
-  const rows = [['Date', 'Heure', 'Article', 'Prix unitaire (Fc)', 'Quantité', 'Total (Fc)', 'Vendeur', 'Client']];
-  L.forEach(l => rows.push([frDay(dayKey(l.ts)), hhmm(l.ts), l.name, l.price, l.qty, l.price * l.qty, l.seller, l.client]));
-  rows.push([]); rows.push(['', '', 'TOTAL', '', L.reduce((a, l) => a + l.qty, 0), L.reduce((a, l) => a + l.price * l.qty, 0)]);
+  const rows = [['Date', 'Heure', 'Article', 'Propriétaire', 'Prix unitaire (Fc)', 'Quantité', 'Total (Fc)', 'Vendeur', 'Client']];
+  L.forEach(l => rows.push([frDay(dayKey(l.ts)), hhmm(l.ts), l.name, l.owner || 'Non précisé', l.price, l.qty, l.price * l.qty, l.seller, l.client]));
+  rows.push([]); rows.push(['', '', 'TOTAL', '', '', L.reduce((a, l) => a + l.qty, 0), L.reduce((a, l) => a + l.price * l.qty, 0)]);
+  const bo = {}; L.forEach(l => { const o = l.owner || 'Non précisé'; bo[o] = (bo[o] || 0) + l.price * l.qty; });
+  rows.push([]); rows.push(['Total par propriétaire']); Object.keys(bo).forEach(o => rows.push([o, bo[o]]));
   const blob = new Blob(['\uFEFF' + rows.map(r => r.map(csvEscape).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = `rapport_${repMode === 'day' ? 'jour' : 'mois'}_${key}.csv`;
@@ -1779,6 +1791,40 @@ function confirmDeleteAll() {
     <div class="modal-actions"><button class="btn btn-danger" style="flex:1;justify-content:center" onclick="doDeleteAll()">Tout supprimer</button><button class="btn" onclick="closeModal()">Annuler</button></div>`);
 }
 function doDeleteAll() { products = []; cart = []; scannedProduct = null; saveProducts(); closeModal(); toast('Tous les articles ont été supprimés', '✅'); navigate('stock'); }
+
+// ══════════════════════════════════════════════
+//  PROPRIÉTAIRES (Otaworld, Nathan, Ellie…)
+// ══════════════════════════════════════════════
+let owners = ['Otaworld'], ownerCb = null;
+function saveOwners() { save('owners', owners); if (useFirebase) docRef.set({ owners }, { merge: true }).catch(e => console.warn('Propriétaires', e)); }
+function ownersCard() {
+  return `<div class="card" style="margin-bottom:16px">
+    <div class="section-title">Propriétaires des articles</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">${owners.map((o, i) => `<span class="chip">${esc(o)}<button title="Retirer" onclick="delOwner(${i})">✕</button></span>`).join('')}</div>
+    <div class="manual-search"><input id="o-new" placeholder="Nouveau propriétaire (ex : Ellie)" onkeydown="if(event.key==='Enter')addOwner()"><button class="btn btn-primary" onclick="addOwner()">Ajouter</button></div>
+    <div style="font-size:11px;color:var(--text-muted);margin-top:8px">À chaque article ajouté au panier, la caisse demande à qui il appartient. Avec un seul propriétaire, elle ne demande rien.</div>
+  </div>`;
+}
+function addOwner() {
+  const n = (document.getElementById('o-new').value || '').trim();
+  if (!n) return;
+  if (owners.some(o => o.toLowerCase() === n.toLowerCase())) { toast('Ce propriétaire existe déjà', '⚠️'); return; }
+  owners.push(n); saveOwners(); toast(`${n} ajouté`, '✅'); navigate('add');
+}
+function delOwner(i) {
+  if (owners.length <= 1) { toast('Gardez au moins un propriétaire', '⚠️'); return; }
+  if (!confirm(`Retirer ${owners[i]} de la liste ? Les ventes déjà faites gardent son nom.`)) return;
+  owners.splice(i, 1); saveOwners(); navigate('add');
+}
+function askOwner(name, price, cb) {
+  if (owners.length <= 1) { cb(owners[0] || ''); return; }
+  ownerCb = cb;
+  openModal(`<div class="modal-title">👤 À qui appartient cet article ?</div>
+    <div style="margin-bottom:14px;color:var(--text-secondary)"><strong>${esc(name)}</strong> — ${fmtFC(price)}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${owners.map((o, i) => `<button class="btn btn-primary" style="justify-content:center;padding:12px" onclick="pickOwner(${i})">${esc(o)}</button>`).join('')}</div>
+    <div class="modal-actions"><button class="btn" style="flex:1;justify-content:center" onclick="closeModal()">Annuler</button></div>`);
+}
+function pickOwner(i) { const cb = ownerCb; ownerCb = null; closeModal(); if (cb) cb(owners[i]); }
 
 initData();
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(() => {});
