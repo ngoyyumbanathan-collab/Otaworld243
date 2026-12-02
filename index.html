@@ -578,7 +578,7 @@ function navigate(view) {
   else if (view === 'add') renderAddProduct(pc);
   else if (view === 'history') renderHistory(pc);
   else if (view === 'users') renderUsers(pc);
-  else if (view === 'settings') { renderSettings(pc); pc.insertAdjacentHTML('beforeend', notifCard()); }
+  else if (view === 'settings') { renderSettings(pc); pc.insertAdjacentHTML('beforeend', notifCard() + backupCard()); }
 }
 
 // ══════════════════════════════════════════════
@@ -1569,6 +1569,7 @@ function addSale(sale) {
 function wipeSales() {
   const ids = salesHistory.map(s => s.id);
   salesHistory = []; save('sales', []);
+  if (useFirebase) docRef.set({ sales: firebase.firestore.FieldValue.delete() }, { merge: true }).catch(() => {});
   if (useFirebase) for (let i = 0; i < ids.length; i += 400) {
     const b = firebase.firestore().batch();
     ids.slice(i, i + 400).forEach(id => b.delete(ventesCol.doc(id)));
@@ -1960,6 +1961,50 @@ function notifCard() {
     : `<button class="btn btn-primary" style="width:100%;justify-content:center" onclick="enableNotifs()">🔔 Activer la notification de 23h</button>
       ${perm === 'denied' ? '<div style="font-size:12px;color:var(--text-danger);margin-top:8px">Notifications bloquées : autorisez-les dans les réglages du navigateur pour ce site.</div>' : ''}`}
   </div>`;
+}
+
+// ══════════════════════════════════════════════
+//  SAUVEGARDE / RESTAURATION (changement de base Firebase)
+// ══════════════════════════════════════════════
+function backupCard() {
+  return `<div class="card" style="max-width:440px;margin-top:16px">
+    <div class="section-title" style="font-size:14px;margin-bottom:10px">💾 Sauvegarde et changement de base</div>
+    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px">Télécharge tout (articles, ventes, utilisateurs, propriétaires, taux) dans un fichier. Il sert aussi à transférer vos données vers une nouvelle base Firebase.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" onclick="downloadBackup()">⬇️ Télécharger une sauvegarde</button><button class="btn" onclick="document.getElementById('bk-file').click()">⬆️ Restaurer</button></div>
+    <input type="file" id="bk-file" accept=".json,application/json" style="display:none" onchange="restoreBackup(this.files[0]);this.value=''">
+    <div style="font-size:11px;color:var(--text-muted);margin-top:10px">Version de l'application : 2026-12-02 · Base : ${useFirebase ? 'Firebase ' + esc(FIREBASE_CONFIG.projectId) : 'locale (hors ligne)'}</div>
+  </div>`;
+}
+function downloadBackup() {
+  const d = { app: 'otaworld', version: 1, date: new Date().toISOString(), products, users, owners, exchangeRate, sales: salesHistory };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: 'application/json' })); a.download = `sauvegarde_otaworld_${todayKey()}.json`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(a.href);
+  toast(`Sauvegarde téléchargée (${products.length} articles, ${salesHistory.length} ventes)`, '✅');
+}
+function restoreBackup(file) {
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    let d; try { d = JSON.parse(rd.result); } catch (e) { toast('Fichier invalide', '⚠️'); return; }
+    if (!d || d.app !== 'otaworld' || !Array.isArray(d.products) || !Array.isArray(d.sales)) { toast('Ce fichier n’est pas une sauvegarde OTA World', '⚠️'); return; }
+    if (!confirm(`Restaurer ${d.products.length} article(s), ${d.sales.length} vente(s) et les utilisateurs dans la base actuelle ?`)) return;
+    products = d.products; users = d.users || users; owners = d.owners || owners; exchangeRate = d.exchangeRate || exchangeRate;
+    const ids = new Set(salesHistory.map(s => s.id));
+    d.sales.forEach(s => { s.ts = saleTs(s); if (!ids.has(s.id)) salesHistory.push(s); });
+    salesHistory.sort((a, b) => saleTs(b) - saleTs(a));
+    save('products', products); save('users', users); save('owners', owners); save('rate', exchangeRate); save('sales', salesHistory);
+    if (useFirebase) {
+      docRef.set({ products, users, owners, exchangeRate, salesMigrated: true }, { merge: true }).catch(e => console.warn(e));
+      for (let i = 0; i < d.sales.length; i += 400) {
+        const b = firebase.firestore().batch();
+        d.sales.slice(i, i + 400).forEach(s => b.set(ventesCol.doc(s.id), JSON.parse(JSON.stringify(s))));
+        b.commit().catch(e => console.warn(e));
+      }
+    }
+    toast('Sauvegarde restaurée', '✅'); navigate('settings');
+  };
+  rd.readAsText(file);
 }
 
 initData();
