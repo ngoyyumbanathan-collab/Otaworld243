@@ -482,8 +482,58 @@ const knownB=()=>new Set(billets.map(b=>b.code));
 function addResv(){const l=$('#rl').value.trim(),c=$('#rc').value.trim(),t=mf(num($('#rv2').value),$('#rd').value),a=num($('#ra').value)||0;if(!l||!c||!(t>0))return toast('Libellé, client et montant obligatoires');
  db.collection('reservations').add({evtId:evId,ts:Date.now(),vendeur:me.nom,type:$('#rt').value,libelle:l,client:c,tel:$('#rp').value.trim(),total:t,paiements:a>0?[{ts:Date.now(),m:a}]:[],par:me.nom}).then(()=>toast('Réservation enregistrée')).catch(e=>toast(e.message));['rl','rc','rp','rv2','ra'].forEach(i=>$('#'+i).value='')}
 function encaisse(id){const v=pm(prompt('Montant encaissé (en Fc, ou ex : 10 $) :'));if(!(v>0))return;db.doc('reservations/'+id).update({paiements:FV.arrayUnion({ts:Date.now(),m:v})}).then(()=>toast('Paiement enregistré')).catch(e=>toast(e.message))}
-function dlFacture(id){const r=resv.find(x=>x.id===id),e=evt();if(!r||!e)return toast('Réservation introuvable');const pd=paidR(r);try{const logoEl=document.querySelector('.lg');const logoSrc=logoEl?logoEl.src:'';const { jsPDF } = window.jspdf;const doc=new jsPDF();if(logoSrc){try{doc.addImage(logoSrc,'PNG',15,12,28,28)}catch(e){}}doc.setFont('helvetica','bold');doc.setFontSize(16);doc.text('OTA WORLD 243',55,22);doc.setFont('helvetica','bold');doc.setFontSize(12);doc.text('FACTURE',55,32);doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text(`Événement : ${esc(e.nom)}`,15,44);doc.text(`${r.type} : ${esc(r.libelle)}`,15,52);doc.text(`Client : ${esc(r.client)}${r.tel?'  ·  '+esc(r.tel):''}`,15,60);doc.text(`Date : ${dfr(r.ts)}   Heure : ${hm(r.ts)}${r.vendeur?'   Vendeur : '+esc(r.vendeur):''}`,15,68);doc.text(`Total : ${fc(r.total)}`,15,78);doc.text(`Payé : ${fc(pd)}`,15,86);doc.text(`Reste à payer : ${fc(r.total-pd)}`,15,94);doc.text('Merci pour votre confiance !',15,106);const pdf=doc.output('bloburl');const a=document.createElement('a');a.href=pdf;a.download=`facture_${r.id}_${esc(r.libelle||'').replace(/\s+/g,'_')}.pdf`;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(pdf);toast('Facture PDF téléchargée')}catch(err){toast('Erreur PDF : '+err.message)}}
-function waFact(id){const r=resv.find(x=>x.id===id),e=evt();if(!r||!e)return;let p=String(r.tel||'').replace(/\D/g,'');if(p.startsWith('0'))p='243'+p.slice(1);const pd=paidR(r);const m=`OTA WORLD 243 - Facture\nÉvénement : ${e.nom}\n${r.type} : ${r.libelle}\nClient : ${r.client}\nTotal : ${fc(r.total)}\nPayé : ${fc(pd)}\nReste à payer : ${fc(r.total-pd)}\nMerci !`;window.open('https://wa.me/'+p+'?text='+encodeURIComponent(m),'_blank')}
+// ═══ Facture PDF (modèle bleu) ═══
+// Coordonnées affichées en bas de la facture : ajoutez vos lignes ici, ex : ['+243 000 000 000','contact@otaworld.com']
+const FACT_CONTACT=[];
+const pf=n=>fc(n).replace(/[\u202f\u00a0]/g,' ');
+function buildFacture(id){const r=resv.find(x=>x.id===id),e=evt();if(!r||!e)return null;
+ const {jsPDF}=window.jspdf,d=new jsPDF({unit:'mm',format:'a4'}),pd=paidR(r),rest=r.total-pd;
+ const NV=[30,58,123],BL=[47,111,192],LB=[110,198,236],GR=[233,234,236],TX=[20,22,30],MU=[100,104,112],WH=[255,255,255];
+ const fill=c=>d.setFillColor(...c),col=c=>d.setTextColor(...c),T=(s,x,y,o)=>d.text(String(s),x,y,o),font=(st,sz)=>{d.setFont('helvetica',st);d.setFontSize(sz)};
+ const line=(y,x1,x2)=>{d.setDrawColor(...BL);d.setLineWidth(.5);d.line(x1,y,x2,y)};
+ // bandeau du haut + formes
+ fill(NV);d.roundedRect(68,-20,170,62,12,12,'F');
+ fill(BL);d.roundedRect(170,-10,40,42,10,10,'F');fill(LB);d.circle(190,12,10,'F');fill(NV);d.circle(176,26,3,'F');fill(LB);d.circle(160,26,4,'F');
+ font('bold',30);col(WH);T('FACTURE',80,28);
+ const logo=document.querySelector('.lg');if(logo&&logo.src){try{d.addImage(logo.src,'PNG',12,8,50,28.2)}catch(x){}}
+ // client + références
+ font('bold',9);col(BL);T('FACTURÉ À :',14,62);
+ font('bold',16);col(TX);d.splitTextToSize(String(r.client||''),76).slice(0,2).forEach((s,n)=>T(s,42,62+n*7));
+ font('normal',9);col(MU);if(r.tel)T(r.tel,42,62+(d.splitTextToSize(String(r.client||''),76).slice(0,2).length)*7);
+ col(TX);let y=58;const meta=[['N°',String(r.id).slice(0,6).toUpperCase()],['Date',dfr(r.ts)],['Heure',hm(r.ts)]];
+ meta.forEach(([a,b])=>{font('bold',9);const w=d.getTextWidth(b+'  ');font('normal',9);T(b,196,y,{align:'right'});font('bold',9);T(a+' :',196-d.getTextWidth(b)-2,y,{align:'right'});y+=5});
+ // panneau gauche : paiements
+ fill(GR);d.roundedRect(-20,88,86,98,10,10,'F');
+ font('bold',10);col(TX);T('PAIEMENTS',10,100);
+ font('normal',8.5);col(MU);const ps=(r.paiements||[]).slice(-7);let py=108;
+ if(!ps.length){T('Aucun paiement enregistré',10,py);py+=6}
+ ps.forEach(q=>{T(dfr(q.ts),10,py);T(pf(q.m),58,py,{align:'right'});py+=6});
+ font('bold',10);col(TX);T('STATUT',10,py+8);font('normal',8.5);col(MU);T(rest<=0?'Réservation soldée':'Reste à payer : '+pf(rest),10,py+15);
+ T('Merci pour votre confiance !',10,py+27);
+ // tableau
+ line(88,70,196);font('bold',10);col(TX);T('PRODUIT',72,96);T('PRIX',150,96,{align:'right'});T('QTÉ',168,96,{align:'right'});T('TOTAL',196,96,{align:'right'});line(101,70,196);
+ font('normal',10);col(TX);const lab=d.splitTextToSize(String(r.libelle||r.type),56).slice(0,3);lab.forEach((s,n)=>T(s,72,114+n*5));
+ font('normal',8);col(MU);T(`${r.type} · ${e.nom}`.slice(0,48),72,114+lab.length*5);
+ font('normal',10);col(TX);T(pf(r.total),150,114,{align:'right'});T('1',168,114,{align:'right'});T(pf(r.total),196,114,{align:'right'});
+ // totaux
+ const tot=[['TOTAL',pf(r.total)],['PAYÉ',pf(pd)],['RESTE À PAYER',pf(Math.max(rest,0))]];let ty=146;
+ tot.forEach(([a,b],n)=>{font('bold',n===2?11:10);col(n===2?BL:TX);T(a,118,ty);T(b,196,ty,{align:'right'});ty+=8});
+ line(186,70,196);
+ // établi par
+ font('normal',9);col(MU);T('Établi par',140,206);font('bold',11);col(TX);T(r.vendeur||'OTA World',140,213);font('normal',9);col(MU);T('OTA World 243',140,219);
+ // pied de page
+ fill(NV);d.rect(0,262,210,40,'F');fill(BL);d.roundedRect(-10,246,44,56,8,8,'F');fill(LB);d.circle(16,262,6,'F');fill(NV);d.circle(26,284,4,'F');
+ fill(BL);d.circle(214,296,32,'F');fill(LB);d.circle(206,284,8,'F');
+ font('bold',13);col(WH);T('OTA WORLD 243',44,276);font('normal',10);
+ (FACT_CONTACT.length?FACT_CONTACT:[e.nom]).slice(0,3).forEach((s,n)=>T(s,44,283+n*6));
+ const slug=String(r.libelle||r.type||'reservation').replace(/[^\w-]+/g,'_');
+ return {d,name:`facture_${slug}.pdf`}}
+function dlFacture(id){try{const f=buildFacture(id);if(!f)return toast('Réservation introuvable');f.d.save(f.name);toast('Facture PDF téléchargée')}catch(err){toast('Erreur PDF : '+err.message)}}
+function waFact(id){const r=resv.find(x=>x.id===id),e=evt();if(!r||!e)return;let p=String(r.tel||'').replace(/\D/g,'');if(p.startsWith('0'))p='243'+p.slice(1);
+ const what=r.type==='Stand'?`votre stand${r.libelle?' ('+r.libelle+')':''}`:(r.libelle||String(r.type).toLowerCase());
+ const m=`Bonjour, voici la facture de votre réservation pour ${what}.`;
+ try{const f=buildFacture(id);f.d.save(f.name)}catch(err){toast('Erreur PDF : '+err.message)}
+ window.open('https://wa.me/'+p+'?text='+encodeURIComponent(m),'_blank')}
 function addLigne(){const l=$('#fl').value.trim(),v=mf(num($('#fm').value),$('#fd').value);if(!l||!(v>0))return toast('Libellé et montant obligatoires');
  db.collection('lignesEvt').add({evtId:evId,ts:Date.now(),sens:$('#fs').value,libelle:l,montant:v,par:me.nom}).then(()=>toast('Ajouté')).catch(e=>toast(e.message));$('#fl').value=$('#fm').value=''}
 
