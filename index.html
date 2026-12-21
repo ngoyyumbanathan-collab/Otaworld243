@@ -121,7 +121,8 @@ const fcL=l=>l.devise==='USD'?Math.round(l.prix*taux):l.prix;
 const pr=l=>l.devise==='USD'?`${usd(l.prix)} (${fc(fcL(l))})`:fc(l.prix);
 const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0),stockOf=id=>sum(lots.filter(l=>l.articleId===id),l=>l.quantite);
 function toast(m,ms){const t=$('#toast');t.textContent=m;t.className='on';clearTimeout(toast.t);toast.t=setTimeout(()=>t.className='',ms||3200)}
-const errMsg=e=>e&&e.code==='permission-denied'?"Permission refusée par Firebase (règles de sécurité). Ce compte n'a pas le droit d'écrire ici.":((e&&e.message)||String(e));
+const errMsg=e=>e&&e.code==='permission-denied'?"Permission refusée par Firebase (règles de sécurité). Ce compte n'a pas le droit d'écrire ici.":e&&e.code==='resource-exhausted'?"Limite quotidienne de Firebase atteinte : la base est bloquée jusqu'à demain (ou passez au plan Blaze).":e&&e.code==='unavailable'?"Pas de connexion à la base de données.":((e&&e.message)||String(e));
+let lastDbErr=0;const dbErr=e=>{console.warn(e&&e.message);if(Date.now()-lastDbErr<30000)return;lastDbErr=Date.now();toast('Base de données : '+errMsg(e),9000)};
 const TABS=[['caisse','cart','Caisse',0],['stock','box','Articles et stock',1],['rapports','chart','Rapports',1],['argent','wallet','Argent',1],['evts','cal','Événements et billets',0],['users','users','Utilisateurs et réglages',1]];
 function menuOpen(){const adm=me&&me.role==='admin';$('#ml').innerHTML=`<div class="ttl">Menu</div>`+TABS.filter(t=>!t[3]||adm).map(t=>`<button class="mi${view===t[0]?' on':''}" onclick="menuClose();go('${t[0]}')">${ic(t[1])}<span>${t[2]}</span></button>`).join('')+`<button class="mi out" onclick="menuClose();auth.signOut()">${ic('logout')}<span>Déconnexion</span></button>`;$('#menu').className='on'}
 const menuClose=()=>{$('#menu').className=''};addEventListener('keydown',e=>{if(e.key==='Escape')menuClose()});
@@ -132,18 +133,21 @@ addEventListener('online',net);addEventListener('offline',net);net();
 
 $('#lf').onsubmit=async e=>{e.preventDefault();$('#le').textContent='';
  try{await auth.signInWithEmailAndPassword($('#lu').value.trim().toLowerCase()+'@otaworld.app',$('#lp').value)}
- catch(x){$('#le').textContent=navigator.onLine?'Identifiant ou mot de passe incorrect.':'Une connexion internet est nécessaire pour la première connexion.'}};
+ catch(x){const c=x&&x.code||'';$('#le').textContent=!navigator.onLine||c==='auth/network-request-failed'?'Pas de connexion internet. Une connexion est nécessaire pour se connecter.':c==='auth/too-many-requests'?'Trop de tentatives. Patientez quelques minutes puis réessayez.':/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)?'Identifiant ou mot de passe incorrect.':'Connexion impossible ('+(c||x.message)+').'}};
 auth.onAuthStateChanged(async u=>{
  unsubs.forEach(f=>f());unsubs=[];cart=[];disc=0;
  if(!u){me=null;$('#app').hidden=true;$('#login').hidden=false;return}
- try{const d=await db.doc('utilisateurs/'+u.uid).get();if(!d.exists||d.data().actif===false)throw 0;me={uid:u.uid,...d.data()}}
- catch(x){await auth.signOut();$('#le').textContent="Ce compte n'a pas de profil actif. Contactez un administrateur.";return}
+ try{const pr=()=>db.doc('utilisateurs/'+u.uid);let d;
+  try{d=await Promise.race([pr().get(),new Promise((_,ko)=>setTimeout(()=>ko(new Error('délai dépassé')),8000))])}
+  catch(e1){try{d=await pr().get({source:'cache'})}catch(e2){throw e1}}
+  if(!d.exists||d.data().actif===false)throw 0;me={uid:u.uid,...d.data()}}
+ catch(x){await auth.signOut();$('#le').textContent=x===0?"Ce compte n'a pas de profil actif. Contactez un administrateur.":'Connexion impossible : '+errMsg(x);return}
  $('#login').hidden=true;$('#app').hidden=false;$('#who').textContent=me.nom;
  document.querySelectorAll('.adm').forEach(e=>e.hidden=me.role!=='admin');
  start();go('caisse')});
 
 function start(){
- const sub=(q,f)=>unsubs.push(q.onSnapshot(f,e=>console.warn(e.message)));
+ const sub=(q,f)=>unsubs.push(q.onSnapshot(f,dbErr));
  sub(db.collection('proprietaires'),s=>{owners=s.docs.map(d=>d.data().nom).sort();if(!s.size&&!s.metadata.fromCache&&me.role==='admin')seed();refresh()});
  sub(db.collection('articles'),s=>{articles=s.docs.map(d=>({id:d.id,...d.data()}));refresh()});
  sub(db.collection('stock'),s=>{lots=s.docs.map(d=>({id:d.id,...d.data()}));refresh()});
@@ -168,7 +172,7 @@ function stockShell(){return `<div class="ttl">Ajouter du stock</div><div class=
 function fillOwners(){const s=$('#so');if(!s)return;const c=s.value;s.innerHTML=owners.map(o=>`<option>${esc(o)}</option>`).join('');s.value=c||(owners.includes(me.proprietaire)?me.proprietaire:owners[0])}
 function fillStock(){const el=$('#stk');if(!el)return;$('#dl').innerHTML=articles.map(a=>`<option value="${esc(a.nom)}">`).join('');
  el.innerHTML=articles.length?[...articles].sort((a,b)=>a.nom.localeCompare(b.nom)).map(a=>{const ls=lots.filter(l=>l.articleId===a.id).sort((x,y)=>x.proprietaire.localeCompare(y.proprietaire)||x.prix-y.prix);
- return `<div class="card"><div class="ah"><b>${esc(a.nom)}</b><button class="lk" title="Imprimer l'étiquette" onclick="etiquette('${a.id}')" style="background:#fff;border-radius:4px;padding:2px;line-height:0"><svg class="bc" data-c="${esc(a.code)}"></svg></button><span class="tot">${stockOf(a.id)} en stock</span></div><table>${ls.map(l=>`<tr><td>${esc(l.proprietaire)}</td><td>${esc(pr(l))}</td><td class="r${l.quantite<=3?' lw':''}">${l.quantite}</td><td class="r"><button class="btn d" title="Supprimer cette ligne" onclick="delLot('${l.id}')">${ic('trash')}</button></td></tr>`).join('')}</table></div>`}).join(''):'<div class="card mut">Aucun article. Ajoutez du stock ci-dessus.</div>';drawBc()}
+ return `<div class="card"><div class="ah"><b>${esc(a.nom)}</b><button class="lk" title="Imprimer l'étiquette" onclick="etiquette('${a.id}')" style="background:#fff;border-radius:4px;padding:2px;line-height:0"><svg class="bc" data-c="${esc(a.code)}"></svg></button><span class="tot">${stockOf(a.id)} en stock</span></div><table>${ls.map(l=>`<tr><td>${esc(l.proprietaire)}</td><td>${esc(pr(l))}</td><td class="r${l.quantite<=3?' lw':''}">${l.quantite}</td><td class="r" style="white-space:nowrap"><button class="btn p" title="Ajouter du stock" aria-label="Ajouter du stock" style="padding:6px 11px;font-size:15px" onclick="restock('${l.id}')">+</button> <button class="btn" title="Modifier la quantité ou le prix" aria-label="Modifier" style="padding:6px 10px;font-size:14px" onclick="editLot('${l.id}')">✎</button> <button class="btn d" title="Supprimer cette ligne" onclick="delLot('${l.id}')">${ic('trash')}</button></td></tr>`).join('')}</table></div>`}).join(''):'<div class="card mut">Aucun article. Ajoutez du stock ci-dessus.</div>';drawBc()}
 function addStock(){
  const nom=$('#sa').value.trim(),own=$('#so').value,prix=parseFloat($('#sp').value),dev=$('#sc').value,q=parseInt($('#sq').value),code=$('#sk').value.trim().toUpperCase();
  if(!owners.length)return toast("La liste des propriétaires n'est pas chargée. Vérifiez la connexion puis rouvrez l'onglet Stock.",6000);
@@ -182,6 +186,21 @@ function addStock(){
  b.commit().then(()=>db.collection('mouvements').add({ts:Date.now(),type:'ajout',article:a.nom,proprietaire:own,delta:q,par:me.nom}).catch(()=>{}))
   .catch(e=>{['sa','sp','sq','sk'].forEach((i,k)=>{const f=$('#'+i);if(f&&!f.value)f.value=saved[k]});toast('NON ENREGISTRÉ : '+errMsg(e),9000)});
  ['sa','sp','sq','sk'].forEach(i=>$('#'+i).value='');toast(`${q} × ${a.nom} (${own}) ajouté au stock`);$('#sa').focus()}
+// Réapprovisionner une ligne existante (même quand elle est à 0)
+function restock(id){const l=lots.find(x=>x.id===id);if(!l)return;
+ const v=prompt(`Quantité à ajouter à « ${l.article} » (${l.proprietaire}, ${pr(l)}).\nActuellement : ${l.quantite} en stock.`,'');if(v===null)return;const q=parseInt(v);if(!(q>0))return toast('Quantité invalide');
+ db.doc('stock/'+id).update({quantite:FV.increment(q)}).then(()=>db.collection('mouvements').add({ts:Date.now(),type:'ajout',article:l.article,proprietaire:l.proprietaire,delta:q,par:me.nom}).catch(()=>{})).catch(e=>toast('NON ENREGISTRÉ : '+errMsg(e),9000));
+ toast(`+${q} × ${l.article} (${l.proprietaire})`)}
+// Corriger la quantité exacte ou le prix d'une ligne
+function editLot(id){const l=lots.find(x=>x.id===id);if(!l)return;const k="if(event.key==='Enter')saveLot('"+id+"')";
+ modal(`<div class="ttl">${esc(l.article)}</div><div class="mut" style="margin-bottom:10px">${esc(l.proprietaire)}</div><div class="fg" style="grid-template-columns:1fr"><div><label for="eq">Quantité en stock</label><input id="eq" type="number" min="0" value="${l.quantite}" onkeydown="${k}"></div>
+<div><label for="ep">Prix</label><div class="row"><input id="ep" type="number" min="0" step="any" value="${l.prix}" onkeydown="${k}"><select id="ec" style="width:84px"><option value="FC">Fc</option><option value="USD"${l.devise==='USD'?' selected':''}>$</option></select></div></div></div>
+<button class="btn p" style="width:100%" onclick="saveLot('${id}')">Enregistrer</button>`)}
+function saveLot(id){const l=lots.find(x=>x.id===id);if(!l)return;const q=parseInt($('#eq').value),p=parseFloat($('#ep').value),dv=$('#ec').value;
+ if(isNaN(q)||q<0||isNaN(p)||p<0)return toast('Quantité et prix invalides');
+ if(lots.some(x=>x.id!==id&&x.articleId===l.articleId&&x.proprietaire===l.proprietaire&&x.prix===p&&x.devise===dv))return toast('Une ligne existe déjà à ce prix : modifiez celle-là ou ajoutez-lui du stock');
+ db.doc('stock/'+id).update({quantite:q,prix:p,devise:dv}).then(()=>{if(q!==l.quantite)db.collection('mouvements').add({ts:Date.now(),type:'ajustement',article:l.article,proprietaire:l.proprietaire,delta:q-l.quantite,par:me.nom}).catch(()=>{})}).catch(e=>toast('NON ENREGISTRÉ : '+errMsg(e),9000));
+ closeM();toast('Ligne modifiée')}
 function delLot(id){const l=lots.find(x=>x.id===id);if(!l||!confirm(`Supprimer cette ligne de stock : ${l.article}, ${l.proprietaire}, ${l.quantite} en stock ?`))return;
  const b=db.batch();b.delete(db.doc('stock/'+id));b.set(db.collection('mouvements').doc(),{ts:Date.now(),type:'suppression',article:l.article,proprietaire:l.proprietaire,delta:-l.quantite,par:me.nom});b.commit().catch(e=>toast('Erreur : '+e.message))}
 
