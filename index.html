@@ -52,6 +52,8 @@ table{width:100%;border-collapse:collapse}td{padding:7px 4px;border-top:1px soli
 .kv{display:block;font-family:Orbitron,system-ui,sans-serif;font-size:19px;color:var(--ac2);margin-top:4px}
 @media(max-width:900px){.grid{grid-template-columns:1fr}}
 @media(max-width:700px){#app{flex-direction:column-reverse}nav{width:auto;flex-direction:row;justify-content:space-around;position:sticky;bottom:0;padding:6px}}
+input[type=date],input[type=month]{min-width:0;max-width:100%;min-height:44px;-webkit-appearance:none;appearance:none;text-align:left}
+.ah{flex-wrap:wrap;gap:8px}.ah button.lk{max-width:100%;overflow:hidden}svg.bc{max-width:100%;height:44px;width:auto}
 </style></head><body>
 <svg style="display:none" aria-hidden="true">
 <symbol id="i-cart" viewBox="0 0 24 24"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></symbol>
@@ -106,7 +108,7 @@ const pr=l=>l.devise==='USD'?`${usd(l.prix)} (${fc(fcL(l))})`:fc(l.prix);
 const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0),stockOf=id=>sum(lots.filter(l=>l.articleId===id),l=>l.quantite);
 function toast(m){const t=$('#toast');t.textContent=m;t.className='on';clearTimeout(toast.t);toast.t=setTimeout(()=>t.className='',3200)}
 function modal(h){$('#modal').innerHTML=`<div class="mb">${h}<div style="margin-top:16px;text-align:right"><button class="btn" onclick="closeM()">Fermer</button></div></div>`;$('#modal').className='on'}
-const closeM=()=>$('#modal').className='';$('#modal').onclick=e=>{if(e.target.id==='modal')closeM()};
+const closeM=()=>{$('#modal').className='';if(window.camStop)camStop()};$('#modal').onclick=e=>{if(e.target.id==='modal')closeM()};
 const net=()=>{const e=$('#net');e.textContent=navigator.onLine?'● En ligne':'● Hors ligne';e.className='net'+(navigator.onLine?'':' off')};
 addEventListener('online',net);addEventListener('offline',net);net();
 
@@ -164,7 +166,7 @@ function delLot(id){const l=lots.find(x=>x.id===id);if(!l||!confirm(`Supprimer c
  const b=db.batch();b.delete(db.doc('stock/'+id));b.set(db.collection('mouvements').doc(),{ts:Date.now(),type:'suppression',article:l.article,proprietaire:l.proprietaire,delta:-l.quantite,par:me.nom});b.commit().catch(e=>toast('Erreur : '+e.message))}
 
 function caisseShell(){return `<div class="hero"><span class="mut">Ventes d'aujourd'hui</span><b id="ht"></b><span id="hc" class="mut"></span></div>
-<div class="grid"><div><div class="ttl">Articles</div><div class="row"><input id="q" value="${esc(Q)}" placeholder="Rechercher un article ou scanner un code" oninput="Q=this.value;fillList()" onkeydown="if(event.key==='Enter')enterQ()" autocomplete="off"></div>
+<div class="grid"><div><div class="ttl">Articles</div><div class="row"><input id="q" value="${esc(Q)}" placeholder="Rechercher un article ou scanner un code" oninput="Q=this.value;fillList()" onkeydown="if(event.key==='Enter')enterQ()" autocomplete="off"><button class="btn" onclick="camScan(c=>{Q=c;$('#q').value=c;enterQ()})" title="Scanner avec la caméra" aria-label="Scanner avec la caméra">${ic('scan')}</button></div>
 <div id="list" class="tiles"></div><div class="ttl" style="margin-top:18px">Liste du jour</div><div id="today" class="card" style="padding:0"></div></div>
 <div><div class="ttl">Panier</div><div class="card" id="cart"></div></div></div>`}
 function fillList(){const el=$('#list');if(!el)return;const q=Q.trim().toLowerCase();
@@ -224,6 +226,7 @@ function usersShell(){return `<div class="ttl">Créer un compte</div><div class=
 <button class="btn p" onclick="addUser()">Créer le compte</button><div class="mut" style="margin-top:8px;font-size:12px">Nécessite internet. Le mot de passe se communique à la personne, qui s'y connecte avec l'identifiant.</div></div>
 <div class="ttl">Comptes</div><div id="ul"></div>
 <div class="ttl" style="margin-top:18px">Réglages</div><div class="card"><label for="tx">Taux : 1 $ en francs</label><div class="row"><input id="tx" type="number" min="1" value="${taux}"><button class="btn p" onclick="setTaux()">Enregistrer</button></div></div>
+<div class="ttl">Notification de 23h</div><div class="card"><div class="mut" style="margin-bottom:10px">Un résumé du jour (ventes, sorties, solde) s'affiche à 23h sur cet appareil si l'application est ouverte ou en arrière-plan. Si elle était fermée, le résumé s'affiche à la prochaine ouverture après 23h.</div><div class="row" style="flex-wrap:wrap"><button class="btn p" onclick="enableNotif()">Activer</button><button class="btn" onclick="showNotif()">Tester maintenant</button><button class="btn" onclick="offNotif()">Désactiver</button></div><div id="nst" class="mut" style="margin-top:8px;font-size:12px">${notifLabel()}</div></div>
 <div class="ttl">Sauvegarde</div><div class="card"><button class="btn" onclick="sauvegarde()">Télécharger une sauvegarde complète</button></div>`}
 function fillUsers(){const o=$('#uo'),el=$('#ul');if(!el)return;
  if(o&&o.options.length!==owners.length+1){const c=o.value;o.innerHTML='<option value="">Aucun</option>'+owners.map(x=>`<option>${esc(x)}</option>`).join('');o.value=c}
@@ -372,17 +375,40 @@ async function scanDoor(code){code=String(code||'').trim().toUpperCase();if(!cod
   if(b.statut==='entre'){r=['Déjà scanné',`${b.client} est entré à ${hm(b.entreTs)}`];return}
   tx.update(ref,{statut:'entre',entreTs:Date.now()});r=['OK : '+b.client,`${b.tarif} · ${fc(b.prix)} · vendu par ${b.vendeur}`,1]});
   show(!!r[2],r[0],r[1])}catch(e){show(false,'Erreur',navigator.onLine?e.message:'Connexion internet nécessaire pour scanner')}}
-async function camScan(cb){if(!('BarcodeDetector' in window))return toast('Scan caméra non pris en charge ici : utilisez un lecteur ou tapez le code');
- let st;try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){return toast('Caméra refusée')}
- modal('<div class="ttl">Scanner</div><video id="cv" playsinline muted style="width:100%;border-radius:8px"></video>');const v=$('#cv');v.srcObject=st;await v.play();const d=new BarcodeDetector(),stop=()=>{st.getTracks().forEach(t=>t.stop());clearInterval(iv)};
- const iv=setInterval(async()=>{try{const r=await d.detect(v);if(r.length){stop();closeM();cb(r[0].rawValue)}}catch(e){}},300);$('#modal').addEventListener('click',stop,{once:true})}
+let camReader=null;
+function camStop(){try{camReader&&camReader.reset()}catch(e){}camReader=null;const v=document.getElementById('cv');if(v&&v.srcObject){v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null}}
+const loadZX=()=>window.ZXing?Promise.resolve():new Promise((ok,ko)=>{const x=document.createElement('script');x.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';x.onload=ok;x.onerror=()=>ko(new Error('lib'));document.head.appendChild(x)});
+async function camScan(cb){
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return toast("Caméra indisponible ici. Ouvrez le site en https dans Safari ou Chrome, pas dans une application intégrée.");
+ try{await loadZX()}catch(e){return toast('Impossible de charger le scanneur : une connexion internet est nécessaire la première fois')}
+ modal('<div class="ttl">Scanner</div><video id="cv" playsinline muted autoplay style="width:100%;border-radius:8px;background:#000;min-height:220px"></video><div class="mut" id="cm" style="margin-top:8px">Autorisez la caméra si le téléphone le demande, puis placez le code-barres dans l\'image.</div>');
+ const v=$('#cv');v.setAttribute('playsinline','');v.muted=true;let done=false;
+ try{camReader=new ZXing.BrowserMultiFormatReader();
+  await camReader.decodeFromConstraints({video:{facingMode:{ideal:'environment'}}},v,r=>{if(r&&!done){done=true;const c=r.getText();closeM();cb(c)}})}
+ catch(e){const m=e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?"Caméra refusée. iPhone : Réglages, puis Safari, puis Caméra, puis Autoriser (ou Réglages, puis l'application). Android : Chrome, menu ⋮, Paramètres, Paramètres du site, Caméra, puis Autoriser. Rouvrez ensuite le scanner.":e&&e.name==='NotFoundError'?"Aucune caméra trouvée sur cet appareil.":'Erreur caméra : '+(e&&e.message||e);const c=$('#cm');if(c){c.style.color='var(--er)';c.textContent=m}}}
 function addResv(){const l=$('#rl').value.trim(),c=$('#rc').value.trim(),t=mf(num($('#rv2').value),$('#rd').value),a=num($('#ra').value)||0;if(!l||!c||!(t>0))return toast('Libellé, client et montant obligatoires');
- db.collection('reservations').add({evtId,ts:Date.now(),type:$('#rt').value,libelle:l,client:c,tel:$('#rp').value.trim(),total:t,paiements:a>0?[{ts:Date.now(),m:a}]:[],par:me.nom}).then(()=>toast('Réservation enregistrée')).catch(e=>toast(e.message));['rl','rc','rp','rv2','ra'].forEach(i=>$('#'+i).value='')}
+ db.collection('reservations').add({evtId:evId,ts:Date.now(),type:$('#rt').value,libelle:l,client:c,tel:$('#rp').value.trim(),total:t,paiements:a>0?[{ts:Date.now(),m:a}]:[],par:me.nom}).then(()=>toast('Réservation enregistrée')).catch(e=>toast(e.message));['rl','rc','rp','rv2','ra'].forEach(i=>$('#'+i).value='')}
 function encaisse(id){const v=pm(prompt('Montant encaissé (en Fc, ou ex : 10 $) :'));if(!(v>0))return;db.doc('reservations/'+id).update({paiements:FV.arrayUnion({ts:Date.now(),m:v})}).then(()=>toast('Paiement enregistré')).catch(e=>toast(e.message))}
 function waFact(id){const r=resv.find(x=>x.id===id),e=evt();let p=String(r.tel||'').replace(/\D/g,'');if(p.startsWith('0'))p='243'+p.slice(1);const pd=paidR(r);
  const m=`OTA WORLD 243 - Facture\nÉvénement : ${e.nom}\n${r.type} : ${r.libelle}\nClient : ${r.client}\nTotal : ${fc(r.total)}\nPayé : ${fc(pd)}\nReste à payer : ${fc(r.total-pd)}\nMerci !`;window.open('https://wa.me/'+p+'?text='+encodeURIComponent(m),'_blank')}
 function addLigne(){const l=$('#fl').value.trim(),v=mf(num($('#fm').value),$('#fd').value);if(!l||!(v>0))return toast('Libellé et montant obligatoires');
- db.collection('lignesEvt').add({evtId,ts:Date.now(),sens:$('#fs').value,libelle:l,montant:v,par:me.nom}).then(()=>toast('Ajouté')).catch(e=>toast(e.message));$('#fl').value=$('#fm').value=''}
+ db.collection('lignesEvt').add({evtId:evId,ts:Date.now(),sens:$('#fs').value,libelle:l,montant:v,par:me.nom}).then(()=>toast('Ajouté')).catch(e=>toast(e.message));$('#fl').value=$('#fm').value=''}
+
+// ═══ Notification de 23h ═══
+const NK='ota_notif23';
+const notifLabel=()=>!('Notification' in window)?"État : non disponible sur ce navigateur. Sur iPhone, installez d'abord l'application sur l'écran d'accueil.":'État : '+(localStorage.getItem(NK+'_on')==='1'&&Notification.permission==='granted'?'activée sur cet appareil':'désactivée');
+async function enableNotif(){if(!('Notification' in window))return toast(notifLabel());
+ const p=await Notification.requestPermission();if(p!=='granted')return toast('Autorisation refusée dans les réglages du téléphone');
+ localStorage.setItem(NK+'_on','1');if($('#nst'))$('#nst').textContent=notifLabel();toast('Notification de 23h activée');notifCheck()}
+function offNotif(){localStorage.removeItem(NK+'_on');if($('#nst'))$('#nst').textContent=notifLabel();toast('Notification désactivée')}
+async function showNotif(){if(!('Notification' in window)||Notification.permission!=='granted')return toast("Activez d'abord la notification");
+ try{const t0=new Date();t0.setHours(0,0,0,0);const[v,so]=await Promise.all([db.collection('ventes').where('ts','>=',t0.getTime()).get(),db.collection('sorties').where('ts','>=',t0.getTime()).get()]);
+  const V=v.docs.map(d=>d.data()),T=sum(V,x=>x.total),S=sum(so.docs.map(d=>d.data()),x=>x.montant),A=sum(V,x=>sum(x.lignes,l=>l.qte)),
+  body=`${V.length} vente(s), ${A} article(s) : ${fc(T)}. Sorties : ${fc(S)}. Solde du jour : ${fc(T-S)}.`,o={body,icon:'icon-192.png',tag:'ota-jour'};
+  const r=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();r?r.showNotification('OTA World : résumé du jour',o):new Notification('OTA World : résumé du jour',o)}catch(e){toast('Erreur : '+e.message)}}
+function notifCheck(){if(!me||me.role!=='admin'||localStorage.getItem(NK+'_on')!=='1'||!('Notification' in window)||Notification.permission!=='granted')return;
+ const n=new Date();if(n.getHours()>=23&&localStorage.getItem(NK)!==day(n.getTime())){localStorage.setItem(NK,day(n.getTime()));showNotif()}}
+setInterval(notifCheck,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)notifCheck()});
 
 if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
