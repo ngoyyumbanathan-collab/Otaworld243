@@ -62,6 +62,8 @@ table{width:100%;border-collapse:collapse}td{padding:7px 4px;border-top:1px soli
 <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></symbol>
 <symbol id="i-chart" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></symbol>
 <symbol id="i-users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+<symbol id="i-wallet" viewBox="0 0 24 24"><path d="M20 12V8H6a2 2 0 0 1 0-4h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></symbol>
+<symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
 </svg>
 
 <div id="login"><div class="card">
@@ -76,6 +78,8 @@ table{width:100%;border-collapse:collapse}td{padding:7px 4px;border-top:1px soli
 <button id="n-caisse" onclick="go('caisse')" title="Caisse" aria-label="Caisse"><svg class="ic"><use href="#i-cart"/></svg></button>
 <button id="n-stock" class="adm" onclick="go('stock')" title="Articles et stock" aria-label="Articles et stock"><svg class="ic"><use href="#i-box"/></svg></button>
 <button id="n-rapports" class="adm" onclick="go('rapports')" title="Rapports" aria-label="Rapports"><svg class="ic"><use href="#i-chart"/></svg></button>
+<button id="n-argent" class="adm" onclick="go('argent')" title="Argent" aria-label="Argent"><svg class="ic"><use href="#i-wallet"/></svg></button>
+<button id="n-evts" onclick="go('evts')" title="Événements et billets" aria-label="Événements et billets"><svg class="ic"><use href="#i-cal"/></svg></button>
 <button id="n-users" class="adm" onclick="go('users')" title="Utilisateurs et réglages" aria-label="Utilisateurs et réglages"><svg class="ic"><use href="#i-users"/></svg></button>
 <span style="flex:1"></span>
 <button onclick="auth.signOut()" title="Déconnexion" aria-label="Déconnexion"><svg class="ic"><use href="#i-logout"/></svg></button>
@@ -130,8 +134,8 @@ function start(){
 }
 function seed(){const b=db.batch();['Otaworld','Nathan','Phineas','Ellie','Vindicien'].forEach(n=>b.set(db.doc('proprietaires/'+n.toLowerCase()),{nom:n,societe:n==='Otaworld'}));b.set(db.doc('config/general'),{taux:2800},{merge:true});b.commit().catch(console.warn)}
 
-function go(v){view=v;document.querySelectorAll('nav button[id]').forEach(b=>b.classList.toggle('on',b.id==='n-'+v));repUnsub&&repUnsub();repUnsub=null;$('#v').innerHTML=({stock:stockShell,rapports:rapShell,users:usersShell}[v]||caisseShell)();refresh();if(v==='rapports')loadRep()}
-function refresh(){if(!me)return;if(view==='stock'){fillOwners();fillStock()}else if(view==='users')fillUsers();else if(view==='rapports')fillRep();else{fillList();fillCart();fillToday()}}
+function go(v){view=v;document.querySelectorAll('nav button[id]').forEach(b=>b.classList.toggle('on',b.id==='n-'+v));repUnsub&&repUnsub();repUnsub=null;xu.forEach(f=>f());xu=[];eu.forEach(f=>f());eu=[];evId=null;if(v==='argent'&&me.role!=='admin')v=view='caisse';$('#v').innerHTML=({stock:stockShell,rapports:rapShell,users:usersShell,argent:argShell,evts:evShell}[v]||caisseShell)();refresh();if(v==='rapports')loadRep();if(v==='argent')loadArg();if(v==='evts')loadEvts()}
+function refresh(){if(!me)return;if(view==='stock'){fillOwners();fillStock()}else if(view==='users')fillUsers();else if(view==='rapports')fillRep();else if(view==='argent'||view==='evts'){}else{fillList();fillCart();fillToday()}}
 
 function stockShell(){return `<div class="ttl">Ajouter du stock</div><div class="card"><div class="fg">
 <div><label for="sa">Article</label><input id="sa" list="dl" placeholder="ex : Bracelet" autocomplete="off"><datalist id="dl"></datalist></div>
@@ -234,7 +238,7 @@ async function addUser(){const nom=$('#un').value.trim(),id=$('#ui').value.trim(
  catch(e){toast(e.code==='auth/email-already-in-use'?'Cet identifiant existe déjà':'Erreur : '+e.message)}}
 function setTaux(){const t=parseFloat($('#tx').value);if(!(t>0))return toast('Taux invalide');db.doc('config/general').set({taux:t},{merge:true}).then(()=>toast('Taux enregistré')).catch(e=>toast('Erreur : '+e.message))}
 async function sauvegarde(){try{const g=async c=>(await db.collection(c).get()).docs.map(d=>({id:d.id,...d.data()}));
- const d={date:new Date().toISOString(),proprietaires:await g('proprietaires'),articles:await g('articles'),stock:await g('stock'),ventes:await g('ventes'),mouvements:await g('mouvements'),utilisateurs:await g('utilisateurs')};
+ const d={date:new Date().toISOString(),proprietaires:await g('proprietaires'),articles:await g('articles'),stock:await g('stock'),ventes:await g('ventes'),mouvements:await g('mouvements'),utilisateurs:await g('utilisateurs'),sorties:await g('sorties'),dettes:await g('dettes'),loyers:await g('loyers'),evenements:await g('evenements'),billets:await g('billets'),reservations:await g('reservations'),lignesEvt:await g('lignesEvt')};
  dl(JSON.stringify(d),`sauvegarde_otaworld_${day(Date.now())}.json`,'application/json');toast(`Sauvegarde téléchargée (${d.articles.length} articles, ${d.ventes.length} ventes)`)}catch(e){toast('Erreur : '+e.message)}}
 
 // ═══ Rapports ═══
@@ -267,6 +271,118 @@ function exportRep(sec){const R=repRows().sort((a,b)=>a.ts-b.ts);if(!R.length)re
  const q=c=>{c=String(c==null?'':c);return /[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c};
  dl('\uFEFF'+rows.map(r=>r.map(q).join(';')).join('\r\n'),`rapport_${repM}_${repV}${repO&&!sec?'_'+repO:''}${sec?'_par_proprietaire':''}.csv`,'text/csv;charset=utf-8');toast('Fichier Excel téléchargé')}
 
+
+// ═══ ARGENT ET ÉVÉNEMENTS ═══
+let xu=[],eu=[],sorties=[],dettes=[],loyers=[],argV=[],evts=[],evId=null,evT='billets',billets=[],resv=[],lE=[],argM=day(Date.now()).slice(0,7);
+const xsub=(q,f)=>xu.push(q.onSnapshot(f,e=>toast(e.message))),esub=(q,f)=>eu.push(q.onSnapshot(f,e=>toast(e.message)));
+const num=s=>parseFloat(String(s).replace(/\s/g,'').replace(',','.'));
+const pm=s=>{s=String(s||'').trim();const d=/\$|usd|dollar/i.test(s),n=num(s.replace(/[^0-9.,\s-]/g,''));return isNaN(n)?NaN:(d?Math.round(n*taux):n)};
+const mf=(v,d)=>d==='USD'?Math.round(v*taux):v;
+const hm=t=>new Date(t).toTimeString().slice(0,5),dfr=t=>day(t).split('-').reverse().join('/');
+const csv=rows=>'\uFEFF'+rows.map(r=>r.map(c=>{c=String(c==null?'':c);return /[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(';')).join('\r\n');
+const devSel=id=>`<select id="${id}" style="width:84px"><option value="FC">Fc</option><option value="USD">$</option></select>`;
+const mrange=m=>[new Date(+m.slice(0,4),+m.slice(5,7)-1,1).getTime(),new Date(+m.slice(0,4),+m.slice(5,7),1).getTime()];
+const evt=()=>evts.find(e=>e.id===evId);
+
+// ── Argent ──
+function argShell(){return `<div class="ttl">Argent</div><div class="card"><div class="row" style="flex-wrap:wrap"><input id="am" type="month" style="width:180px" value="${argM}" onchange="argM=this.value;loadArg()"><button class="btn" onclick="exportArg()">Excel du mois</button></div></div><div id="ak"></div>
+<div class="ttl">Nouvelle sortie</div><div class="card"><div class="fg"><div><label for="sm">Motif</label><input id="sm" placeholder="ex : facture d'électricité"></div>
+<div><label for="sv">Montant</label><div class="row"><input id="sv" type="number" min="0" step="any">${devSel('sd')}</div></div>
+<div><label for="sc2">Catégorie</label><select id="sc2"><option>Électricité</option><option>Nourriture</option><option>Transport</option><option>Loyer du local</option><option>Autre</option></select></div></div>
+<button class="btn p" onclick="addSortie()">Enregistrer la sortie</button><div class="mut" style="margin-top:8px;font-size:12px">Les sorties sont retirées du total de tous et attribuées à Otaworld.</div></div><div id="asl"></div>
+<div class="ttl">Loyers des associés</div><div id="alo"></div>
+<div class="ttl">Dettes</div><div class="card"><div class="fg"><div><label for="dp">Personne</label><input id="dp"></div><div><label for="dv">Montant</label><div class="row"><input id="dv" type="number" min="0" step="any">${devSel('dd')}</div></div>
+<div><label for="dc">Prêteur</label><select id="dc"></select></div><div><label for="dm">Motif</label><input id="dm"></div></div><button class="btn p" onclick="addDette()">Enregistrer la dette</button></div><div id="adl"></div>`}
+function loadArg(){xu.forEach(f=>f());xu=[];const[a,b]=mrange(argM);
+ xsub(db.collection('sorties').where('ts','>=',a).where('ts','<',b),s=>{sorties=s.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>y.ts-x.ts);fillArg()});
+ xsub(db.collection('ventes').where('ts','>=',a).where('ts','<',b),s=>{argV=s.docs.map(d=>d.data());fillArg()});
+ xsub(db.collection('loyers').where('mois','==',argM),s=>{loyers=s.docs.map(d=>({id:d.id,...d.data()}));fillArg()});
+ xsub(db.collection('dettes'),s=>{dettes=s.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>y.ts-x.ts);fillArg()})}
+function fillArg(){if(!$('#ak'))return;const V=sum(argV,v=>v.total),S=sum(sorties,s=>s.montant),L=sum(loyers,l=>l.montant),t0=day(Date.now());
+ const Vj=sum(argV.filter(v=>day(v.ts)===t0),v=>v.total),Sj=sum(sorties.filter(s=>day(s.ts)===t0),s=>s.montant),st=(l,v)=>`<div class="card"><label>${l}</label><b class="kv">${v}</b></div>`;
+ $('#ak').innerHTML=`<div class="fg">${st('Ventes du mois',fc(V))}${st('Loyers reçus',fc(L))}${st('Sorties du mois',fc(S))}${st('Solde du mois',fc(V+L-S))}${st("Solde d'aujourd'hui (ventes − sorties)",fc(Vj-Sj))}</div>`;
+ $('#asl').innerHTML=`<div class="card">${sorties.length?sorties.map(s=>`<div class="tl" style="padding:8px 0"><span class="mut">${dfr(s.ts)}</span><span style="flex:1">${esc(s.motif)} <span class="chip">${esc(s.categorie)}</span> <span class="chip">${esc(s.attribue)}</span></span><b>−${fc(s.montant)}</b><button class="btn d" onclick="delDoc('sorties','${s.id}')">${ic('trash')}</button></div>`).join(''):'<span class="mut">Aucune sortie ce mois.</span>'}</div>`;
+ const as=owners.filter(o=>o!=='Otaworld'),dc=$('#dc');if(dc&&dc.options.length!==owners.length){dc.innerHTML=owners.map(o=>`<option>${esc(o)}</option>`).join('')}
+ $('#alo').innerHTML=`<div class="card"><div class="mut" style="margin-bottom:6px">20 $ par associé, à payer le 24 de chaque mois, versés à Otaworld.</div>${as.map(o=>{const l=loyers.find(x=>x.proprietaire===o);return `<div class="tl" style="padding:8px 0"><b style="flex:1">${esc(o)}</b>${l?`<span class="chip" style="color:var(--ok)">Payé le ${dfr(l.ts)}</span><button class="btn" onclick="delDoc('loyers','${l.id}')">Annuler</button>`:`<span class="chip">Non payé</span><button class="btn p" onclick="payLoyer('${esc(o)}')">Marquer payé</button>`}</div>`}).join('')}</div>`;
+ $('#adl').innerHTML=`<div class="card">${dettes.length?dettes.map(d=>{const r=d.montant-(d.rembourse||0);return `<div class="tl" style="padding:8px 0;flex-wrap:wrap"><b>${esc(d.personne)}</b><span class="chip">doit à ${esc(d.preteur)}</span><span class="mut" style="flex:1">${esc(d.motif||'')} · ${dfr(d.ts)}</span><span>${fc(d.montant)} · reste <b style="color:${r>0?'var(--er)':'var(--ok)'}">${fc(r)}</b></span>${r>0?`<button class="btn" onclick="rembDette('${d.id}')">Remboursement</button>`:''}<button class="btn d" onclick="delDoc('dettes','${d.id}')">${ic('trash')}</button></div>`}).join(''):'<span class="mut">Aucune dette.</span>'}</div>`}
+function delDoc(c,id){if(confirm('Supprimer cet enregistrement ? Action irréversible.'))db.doc(c+'/'+id).delete().catch(e=>toast(e.message))}
+function addSortie(){const m=$('#sm').value.trim(),v=num($('#sv').value);if(!m||!(v>0))return toast('Motif et montant obligatoires');
+ db.collection('sorties').add({ts:Date.now(),motif:m,montant:mf(v,$('#sd').value),devise:$('#sd').value,categorie:$('#sc2').value,attribue:'Otaworld',par:me.nom}).then(()=>toast('Sortie enregistrée')).catch(e=>toast(e.message));$('#sm').value=$('#sv').value=''}
+function payLoyer(o){db.doc('loyers/'+argM+'_'+o).set({mois:argM,proprietaire:o,montantUsd:20,montant:20*taux,ts:Date.now(),par:me.nom}).then(()=>toast('Loyer de '+o+' enregistré')).catch(e=>toast(e.message))}
+function addDette(){const p=$('#dp').value.trim(),v=num($('#dv').value);if(!p||!(v>0))return toast('Personne et montant obligatoires');
+ db.collection('dettes').add({ts:Date.now(),personne:p,preteur:$('#dc').value,montant:mf(v,$('#dd').value),motif:$('#dm').value.trim(),rembourse:0,paiements:[],par:me.nom}).then(()=>toast('Dette enregistrée')).catch(e=>toast(e.message));$('#dp').value=$('#dv').value=$('#dm').value=''}
+function rembDette(id){const d=dettes.find(x=>x.id===id),v=pm(prompt('Montant remboursé (en Fc, ou ex : 10 $) :'));if(!(v>0))return;
+ db.doc('dettes/'+id).update({rembourse:Math.min(d.montant,(d.rembourse||0)+v),paiements:FV.arrayUnion({ts:Date.now(),m:v})}).then(()=>toast('Remboursement enregistré')).catch(e=>toast(e.message))}
+function exportArg(){const rows=[['Date','Motif','Catégorie','Attribué à','Montant (Fc)']];sorties.slice().reverse().forEach(s=>rows.push([dfr(s.ts),s.motif,s.categorie,s.attribue,s.montant]));
+ rows.push([],['Ventes du mois',sum(argV,v=>v.total)],['Loyers reçus',sum(loyers,l=>l.montant)],['Sorties',sum(sorties,s=>s.montant)],['Solde',sum(argV,v=>v.total)+sum(loyers,l=>l.montant)-sum(sorties,s=>s.montant)],[],['Dettes'],['Personne','Prêteur','Montant','Remboursé','Reste']);
+ dettes.forEach(d=>rows.push([d.personne,d.preteur,d.montant,d.rembourse||0,d.montant-(d.rembourse||0)]));dl(csv(rows),`argent_${argM}.csv`,'text/csv;charset=utf-8')}
+
+// ── Événements ──
+function evShell(){return '<div id="ev"></div>'}
+function loadEvts(){xu.forEach(f=>f());xu=[];xsub(db.collection('evenements'),s=>{evts=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||'').localeCompare(a.date||''));if(!evId)evList()})}
+function evList(){const el=$('#ev');if(!el)return;
+ el.innerHTML=`<div class="ttl">Événements</div>${me.role==='admin'?`<div class="card"><div class="fg"><div><label for="en">Nom</label><input id="en" placeholder="ex : OTA Festival"></div><div><label for="ed">Date</label><input id="ed" type="date"></div><div><label for="el">Lieu</label><input id="el" placeholder="Safina, Salama"></div>
+<div><label for="et">Tarifs des billets (Nom:prix, ...)</label><input id="et" value="Prévente:15000, Jour J:20000"></div></div><button class="btn p" onclick="addEvt()">Créer l'événement</button></div>`:''}
+${evts.length?evts.map(e=>`<button class="tile" style="width:100%;margin-bottom:8px" onclick="openEvt('${e.id}')"><b>${esc(e.nom)}</b><small>${e.date?dfr(new Date(e.date).getTime()):''} ${esc(e.lieu||'')}</small></button>`).join(''):'<div class="card mut">Aucun événement.</div>'}`}
+function addEvt(){const n=$('#en').value.trim();if(!n)return toast("Nom de l'événement obligatoire");
+ const t=$('#et').value.split(/[,;]/).map(x=>{const i=x.lastIndexOf(':');return{nom:x.slice(0,i).trim(),prix:num(x.slice(i+1))}}).filter(x=>x.nom&&x.prix>=0);if(!t.length)return toast('Tarifs invalides, ex : Prévente:15000');
+ db.collection('evenements').add({nom:n,date:$('#ed').value,lieu:$('#el').value.trim(),tarifs:t,ts:Date.now()}).then(()=>toast('Événement créé')).catch(e=>toast(e.message))}
+function openEvt(id){evId=id;evT='billets';eu.forEach(f=>f());eu=[];
+ esub(db.collection('billets').where('evtId','==',id),s=>{billets=s.docs.map(d=>d.data());fillEvt()});
+ if(me.role==='admin'){esub(db.collection('reservations').where('evtId','==',id),s=>{resv=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.ts-a.ts);fillEvt()});
+  esub(db.collection('lignesEvt').where('evtId','==',id),s=>{lE=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.ts-a.ts);fillEvt()})}
+ evFrame()}
+function closeEvt(){evId=null;eu.forEach(f=>f());eu=[];evList()}
+function setT(t){evT=t;evFrame()}
+function evFrame(){const e=evt(),el=$('#ev');if(!e)return;const tabs=me.role==='admin'?[['billets','Billets'],['resv','Réservations'],['fin','Entrées et dépenses'],['bilan','Bilan']]:[['billets','Billets']];
+ let b='';
+ if(evT==='billets')b=`<div id="bst"></div><div class="grid"><div class="card"><div class="ttl">Vendre un billet</div><label for="bc">Code du billet</label><div class="row"><input id="bc" autocapitalize="characters"><button class="btn" onclick="camScan(c=>{$('#bc').value=c})" title="Scanner avec la caméra">${ic('scan')}</button></div>
+<label for="bn" style="margin-top:8px">Nom du client</label><input id="bn"><label for="bt" style="margin-top:8px">Tarif</label><select id="bt">${e.tarifs.map((t,i)=>`<option value="${i}">${esc(t.nom)} · ${fc(t.prix)}</option>`).join('')}</select><button class="btn p" style="margin-top:10px;width:100%" onclick="sellBillet()">Vendre</button></div>
+<div class="card"><div class="ttl">Scanner à la porte</div><div class="row"><input id="bs" autocapitalize="characters" placeholder="Scanner ou taper le code" onkeydown="if(event.key==='Enter')scanDoor($('#bs').value)"><button class="btn" onclick="camScan(scanDoor)">${ic('scan')}</button></div><div id="bres" style="margin-top:12px"></div></div></div>
+${me.role==='admin'?`<div class="card"><div class="ttl">Importer les codes</div><textarea id="bi" rows="3" style="width:100%;background:var(--s1);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:10px" placeholder="Un code par ligne ou séparés par des virgules"></textarea><button class="btn p" style="margin-top:8px" onclick="impBillets()">Importer</button></div>`:''}<div class="ttl">Derniers billets vendus</div><div id="bl" class="card" style="padding:0"></div>`;
+ else if(evT==='resv')b=`<div class="card"><div class="fg"><div><label for="rt">Type</label><select id="rt"><option>Stand</option><option>Cosplay</option><option>Autre</option></select></div><div><label for="rl">Libellé</label><input id="rl" placeholder="ex : Stand A3"></div><div><label for="rc">Client</label><input id="rc"></div><div><label for="rp">Téléphone (WhatsApp)</label><input id="rp" type="tel" placeholder="0990000000"></div>
+<div><label for="rv2">Montant total</label><div class="row"><input id="rv2" type="number" min="0" step="any">${devSel('rd')}</div></div><div><label for="ra">Acompte versé (Fc)</label><input id="ra" type="number" min="0" step="any"></div></div><button class="btn p" onclick="addResv()">Enregistrer la réservation</button></div><div id="rl2"></div>`;
+ else if(evT==='fin')b=`<div class="card"><div class="fg"><div><label for="fs">Sens</label><select id="fs"><option value="depense">Dépense</option><option value="entree">Autre entrée (jeux, etc.)</option></select></div><div><label for="fl">Libellé</label><input id="fl" placeholder="ex : location du lieu, jeux payants"></div><div><label for="fm">Montant</label><div class="row"><input id="fm" type="number" min="0" step="any">${devSel('fd')}</div></div></div><button class="btn p" onclick="addLigne()">Ajouter</button></div><div id="fl2"></div>`;
+ else b='<div id="bil"></div>';
+ el.innerHTML=`<div class="row" style="align-items:center;margin-bottom:12px"><button class="btn" onclick="closeEvt()">← Retour</button><div class="ttl" style="margin:0">${esc(e.nom)}</div></div><div class="row" style="flex-wrap:wrap;margin-bottom:14px">${tabs.map(t=>`<button class="btn${evT===t[0]?' p':''}" onclick="setT('${t[0]}')">${t[1]}</button>`).join('')}</div>${b}`;fillEvt()}
+const sold=()=>billets.filter(b=>b.statut!=='libre'),paidR=r=>sum(r.paiements||[],x=>x.m);
+function fillEvt(){if(!evId||!$('#ev'))return;
+ if(evT==='billets'){const S=sold(),st=(l,v)=>`<div class="card"><label>${l}</label><b class="kv">${v}</b></div>`;$('#bst').innerHTML=`<div class="fg">${st('Codes importés',billets.length)}${st('Billets vendus',S.length)}${st('Entrés',billets.filter(b=>b.statut==='entre').length)}${st('Recette billets',fc(sum(S,b=>b.prix)))}</div>`;
+  $('#bl').innerHTML=S.sort((a,b)=>b.venteTs-a.venteTs).slice(0,60).map(b=>`<div class="tl"><b>${esc(b.code)}</b><span style="flex:1">${esc(b.client)} <span class="chip">${esc(b.tarif)}</span></span><span class="chip" style="color:${b.statut==='entre'?'var(--ok)':'var(--tx2)'}">${b.statut==='entre'?'Entré '+hm(b.entreTs):'Vendu'}</span><span>${fc(b.prix)}</span></div>`).join('')||'<div class="mut" style="padding:16px">Aucun billet vendu.</div>'}
+ else if(evT==='resv')$('#rl2').innerHTML=`<div class="card">${resv.length?resv.map(r=>{const p=paidR(r),re=r.total-p;return `<div class="tl" style="padding:8px 0;flex-wrap:wrap"><span class="chip">${esc(r.type)}</span><b>${esc(r.libelle)}</b><span class="mut" style="flex:1">${esc(r.client)} ${esc(r.tel||'')}</span><span>${fc(r.total)} · payé ${fc(p)} · reste <b style="color:${re>0?'var(--er)':'var(--ok)'}">${fc(re)}</b></span>${re>0?`<button class="btn" onclick="encaisse('${r.id}')">Encaisser</button>`:''}<button class="btn" onclick="waFact('${r.id}')">Facture WhatsApp</button><button class="btn d" onclick="delDoc('reservations','${r.id}')">${ic('trash')}</button></div>`}).join(''):'<span class="mut">Aucune réservation.</span>'}</div>`;
+ else if(evT==='fin')$('#fl2').innerHTML=`<div class="card">${lE.length?lE.map(l=>`<div class="tl" style="padding:8px 0"><span class="mut">${dfr(l.ts)}</span><span style="flex:1">${esc(l.libelle)}</span><b style="color:${l.sens==='entree'?'var(--ok)':'var(--er)'}">${l.sens==='entree'?'+':'−'}${fc(l.montant)}</b><button class="btn d" onclick="delDoc('lignesEvt','${l.id}')">${ic('trash')}</button></div>`).join(''):'<span class="mut">Rien pour le moment.</span>'}</div>`;
+ else{const B=bil(),st=(l,v,c)=>`<div class="card"><label>${l}</label><b class="kv"${c?` style="color:${c}"`:''}>${v}</b></div>`;
+  $('#bil').innerHTML=`<div class="fg">${st('Billets',fc(B.b))}${st('Stands et réservations encaissés',fc(B.r))}${st('Autres entrées (jeux…)',fc(B.a))}${st('Total entrées',fc(B.e))}${st('Dépenses',fc(B.d))}${st(B.e-B.d>=0?'Gain':'Perte',fc(Math.abs(B.e-B.d)),B.e-B.d>=0?'var(--ok)':'var(--er)')}</div><button class="btn" onclick="exportBil()">Excel du bilan</button>`}}
+const bil=()=>{const b=sum(sold(),x=>x.prix),r=sum(resv,paidR),a=sum(lE.filter(l=>l.sens==='entree'),l=>l.montant),d=sum(lE.filter(l=>l.sens==='depense'),l=>l.montant);return{b,r,a,d,e:b+r+a}};
+function exportBil(){const B=bil(),e=evt(),rows=[['Bilan : '+e.nom],[],['Billets vendus',B.b],['Stands et réservations encaissés',B.r],['Autres entrées',B.a],['Total entrées',B.e],['Dépenses',B.d],[B.e-B.d>=0?'GAIN':'PERTE',Math.abs(B.e-B.d)],[],['Détail des dépenses et autres entrées'],['Date','Sens','Libellé','Montant (Fc)']];
+ lE.forEach(l=>rows.push([dfr(l.ts),l.sens,l.libelle,l.montant]));rows.push([],['Réservations'],['Type','Libellé','Client','Total','Payé']);resv.forEach(r=>rows.push([r.type,r.libelle,r.client,r.total,paidR(r)]));
+ rows.push([],['Billets vendus'],['Code','Client','Tarif','Prix','Vendeur']);sold().forEach(b=>rows.push([b.code,b.client,b.tarif,b.prix,b.vendeur]));dl(csv(rows),`bilan_${e.nom.replace(/\W+/g,'_')}.csv`,'text/csv;charset=utf-8')}
+async function impBillets(){const c=[...new Set($('#bi').value.split(/[\s,;]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))];if(!c.length)return toast('Aucun code');
+ try{for(let i=0;i<c.length;i+=400){const b=db.batch();c.slice(i,i+400).forEach(k=>{const r=db.doc('billets/'+evId+'_'+k);if(!billets.some(x=>x.code===k))b.set(r,{evtId:evId,code:k,statut:'libre',client:null,tarif:null,prix:0,venteTs:null,vendeur:null,entreTs:null})});await b.commit()}
+  $('#bi').value='';toast(c.length+' code(s) traité(s)')}catch(e){toast(e.message)}}
+async function sellBillet(){const code=$('#bc').value.trim().toUpperCase(),cl=$('#bn').value.trim(),t=evt().tarifs[+$('#bt').value];if(!code||!cl||!t)return toast('Code, nom du client et tarif obligatoires');
+ const ref=db.doc('billets/'+evId+'_'+code);
+ try{await db.runTransaction(async tx=>{const s=await tx.get(ref);if(s.exists&&s.data().statut!=='libre')throw new Error(s.data().statut==='entre'?'Billet déjà utilisé à la porte':'Billet déjà vendu à '+s.data().client);
+  tx.set(ref,{evtId:evId,code,statut:'vendu',client:cl,tarif:t.nom,prix:t.prix,venteTs:Date.now(),vendeur:me.nom,entreTs:null})});
+  toast(`Billet ${code} vendu à ${cl}`);$('#bc').value=$('#bn').value='';$('#bc').focus()}catch(e){toast(navigator.onLine?e.message:'Connexion internet nécessaire pour vendre un billet')}}
+async function scanDoor(code){code=String(code||'').trim().toUpperCase();if(!code)return;const ref=db.doc('billets/'+evId+'_'+code),out=$('#bres');
+ const show=(ok,t,s)=>{out.innerHTML=`<div style="border-radius:8px;padding:14px;background:${ok?'#10301a':'#3a1414'};color:${ok?'var(--ok)':'var(--er)'}"><b style="font-size:18px">${t}</b><div style="color:var(--tx2)">${s||''}</div></div>`;$('#bs').value='';$('#bs').focus()};
+ try{let r=null;await db.runTransaction(async tx=>{const s=await tx.get(ref);if(!s.exists){r=['Code inconnu',code];return}const b=s.data();
+  if(b.statut==='libre'){r=['Billet jamais vendu : refusé',code];return}
+  if(b.statut==='entre'){r=['Déjà scanné',`${b.client} est entré à ${hm(b.entreTs)}`];return}
+  tx.update(ref,{statut:'entre',entreTs:Date.now()});r=['OK : '+b.client,`${b.tarif} · ${fc(b.prix)} · vendu par ${b.vendeur}`,1]});
+  show(!!r[2],r[0],r[1])}catch(e){show(false,'Erreur',navigator.onLine?e.message:'Connexion internet nécessaire pour scanner')}}
+async function camScan(cb){if(!('BarcodeDetector' in window))return toast('Scan caméra non pris en charge ici : utilisez un lecteur ou tapez le code');
+ let st;try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){return toast('Caméra refusée')}
+ modal('<div class="ttl">Scanner</div><video id="cv" playsinline muted style="width:100%;border-radius:8px"></video>');const v=$('#cv');v.srcObject=st;await v.play();const d=new BarcodeDetector(),stop=()=>{st.getTracks().forEach(t=>t.stop());clearInterval(iv)};
+ const iv=setInterval(async()=>{try{const r=await d.detect(v);if(r.length){stop();closeM();cb(r[0].rawValue)}}catch(e){}},300);$('#modal').addEventListener('click',stop,{once:true})}
+function addResv(){const l=$('#rl').value.trim(),c=$('#rc').value.trim(),t=mf(num($('#rv2').value),$('#rd').value),a=num($('#ra').value)||0;if(!l||!c||!(t>0))return toast('Libellé, client et montant obligatoires');
+ db.collection('reservations').add({evtId,ts:Date.now(),type:$('#rt').value,libelle:l,client:c,tel:$('#rp').value.trim(),total:t,paiements:a>0?[{ts:Date.now(),m:a}]:[],par:me.nom}).then(()=>toast('Réservation enregistrée')).catch(e=>toast(e.message));['rl','rc','rp','rv2','ra'].forEach(i=>$('#'+i).value='')}
+function encaisse(id){const v=pm(prompt('Montant encaissé (en Fc, ou ex : 10 $) :'));if(!(v>0))return;db.doc('reservations/'+id).update({paiements:FV.arrayUnion({ts:Date.now(),m:v})}).then(()=>toast('Paiement enregistré')).catch(e=>toast(e.message))}
+function waFact(id){const r=resv.find(x=>x.id===id),e=evt();let p=String(r.tel||'').replace(/\D/g,'');if(p.startsWith('0'))p='243'+p.slice(1);const pd=paidR(r);
+ const m=`OTA WORLD 243 - Facture\nÉvénement : ${e.nom}\n${r.type} : ${r.libelle}\nClient : ${r.client}\nTotal : ${fc(r.total)}\nPayé : ${fc(pd)}\nReste à payer : ${fc(r.total-pd)}\nMerci !`;window.open('https://wa.me/'+p+'?text='+encodeURIComponent(m),'_blank')}
+function addLigne(){const l=$('#fl').value.trim(),v=mf(num($('#fm').value),$('#fd').value);if(!l||!(v>0))return toast('Libellé et montant obligatoires');
+ db.collection('lignesEvt').add({evtId,ts:Date.now(),sens:$('#fs').value,libelle:l,montant:v,par:me.nom}).then(()=>toast('Ajouté')).catch(e=>toast(e.message));$('#fl').value=$('#fm').value=''}
 
 if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
